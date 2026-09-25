@@ -9,6 +9,10 @@
 # keys, and never touches the database. Re-running after `git pull` is the
 # supported way to update.
 #
+# SKIP_FETCH=1 skips the clone/pull and uses whatever source is already in
+# INSTALL_DIR. That is how scripts/push-to-nas.sh drives it after rsyncing the
+# working tree from a laptop, for deploying code that is not in the remote yet.
+#
 # What it does NOT do: create accounts (you do that in the app), configure Nginx
 # Proxy Manager (it prints the exact fields), or open any port.
 set -euo pipefail
@@ -58,7 +62,11 @@ fi
 # --- 2. Code ----------------------------------------------------------------
 bold "Fetching the code"
 
-if [ -d "$INSTALL_DIR/.git" ]; then
+if [ -n "${SKIP_FETCH:-}" ]; then
+    [ -d "$INSTALL_DIR" ] || die "SKIP_FETCH is set but $INSTALL_DIR does not exist"
+    [ -f "$INSTALL_DIR/docker-compose.yml" ] || die "no docker-compose.yml in $INSTALL_DIR; was the source copied?"
+    ok "using the source already in $INSTALL_DIR (SKIP_FETCH)"
+elif [ -d "$INSTALL_DIR/.git" ]; then
     git -C "$INSTALL_DIR" pull --ff-only
     ok "updated $INSTALL_DIR"
 else

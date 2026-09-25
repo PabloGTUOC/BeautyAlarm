@@ -31,6 +31,38 @@ use, because your own tunnel already fronts NPM.
 * **~2 GB free** for images, plus the database, which will stay tiny.
 * Your NPM container's **docker network name**, from step 2.
 
+## 2a. Deploying from your laptop instead of from GitHub
+
+If the code you want on the NAS is on your machine and not pushed yet, skip the
+clone entirely:
+
+```bash
+./scripts/push-to-nas.sh --dry-run    # see exactly what would be copied
+./scripts/push-to-nas.sh              # copy, then deploy
+```
+
+It rsyncs the working tree over SSH and runs `deploy-nas.sh` there with
+`SKIP_FETCH=1`. The source is built **on the NAS**, not here: a laptop on Apple
+Silicon produces arm64 images that will not run on an x86_64 NAS, and
+`mysqlclient` compiles natively during the build.
+
+Four things are never copied, because each would do damage:
+
+| Never copied | Why |
+|---|---|
+| `.env` | the NAS has its own, with its own passwords and `COOKIE_SECURE=true` |
+| `data/` | your laptop's MySQL files; copying them would overwrite the NAS database |
+| `backups/` | the NAS keeps its own |
+| `node_modules/`, `dist/`, caches | rebuilt inside the image anyway |
+
+`--delete` removes files you deleted locally, and rsync protects excluded paths
+from deletion, so the NAS keeps all four. A full sync moves under a megabyte.
+
+`.env.example` **is** copied, despite the `.env.*` exclusion: the deploy script
+needs the template to build the NAS's `.env`, so an explicit include rescues it.
+
+Everything below still applies; you can skip step 2's clone.
+
 ## 2. Clone and configure
 
 Put the stack on a real data filesystem, not on the OMV system disk. Whatever
