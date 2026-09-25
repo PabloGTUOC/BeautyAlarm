@@ -23,7 +23,7 @@ and check it off. Runs on your own NAS; your data never leaves it.
 | API | FastAPI, SQLAlchemy 2, Alembic |
 | Database | MySQL 8 |
 | Notifications | Web Push (VAPID), scheduled inside the API |
-| Deployment | Docker Compose on a home NAS, behind Cloudflare Tunnel |
+| Deployment | Docker Compose on a home NAS, behind Cloudflare Tunnel ([DEPLOY.md](DEPLOY.md)) |
 
 ## Repository layout
 

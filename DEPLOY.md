@@ -1,0 +1,254 @@
+# Deploying to a NAS
+
+For a NAS with SSH access and Docker Compose v2, reached from anywhere through
+a Cloudflare Tunnel. Everything runs on your hardware; the only third parties
+are Cloudflare and the browser vendor's push service.
+
+The stack is four containers: MySQL, the FastAPI API, nginx serving the PWA and
+proxying `/api/`, and `cloudflared`. Only nginx is reachable from outside, and
+only through the tunnel.
+
+---
+
+## 1. Before you start
+
+* **x86_64 NAS** (specs.md §8 assumes an AMD Ryzen box). On ARM the images build
+  too, but `mysql:8.0` has no official 32-bit ARM build.
+* **Docker Compose v2** — `docker compose version` should print v2.x, not v1.
+* **~2 GB free** for images, plus whatever the database grows to. It will be
+  tiny: a few thousand rows a year.
+* A domain on Cloudflare, for the tunnel.
+
+## 2. Clone and configure
+
+```bash
+ssh you@nas
+mkdir -p /volume1/docker && cd /volume1/docker
+git clone https://github.com/PabloGTUOC/BeautyAlarm.git beautyalarm
+cd beautyalarm
+cp .env.example .env
+```
+
+### The one line that matters most
+
+Put this at the top of `.env`:
+
+```bash
+COMPOSE_FILE=docker-compose.yml
+```
+
+**Without it, `docker compose up` on the NAS silently loads
+`docker-compose.override.yml`**, which exists for development: it publishes
+MySQL on port 3306 to your whole LAN, publishes the API unproxied on 8000,
+mounts the source over the image, and builds the variant with test tooling in
+it. Compose reads `COMPOSE_FILE` from `.env`, so setting it once means every
+later `docker compose` command in this directory does the right thing and
+nobody has to remember a flag.
+
+Check it took effect before going further:
+
+```bash
+docker compose config | grep -c 3306    # expect 0
+```
+
+### Fill in the rest of `.env`
+
+```bash
+# Generate each of these on the NAS; do not reuse anything from a laptop.
+python3 -c "import secrets; print(secrets.token_urlsafe(24))"   # MYSQL_PASSWORD
+python3 -c "import secrets; print(secrets.token_urlsafe(24))"   # MYSQL_ROOT_PASSWORD
+```
+
+| Variable | Set it to | Why |
+|---|---|---|
+| `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD` | freshly generated | never the `change-me` defaults |
+| `DB_DATA_PATH` | `/volume1/docker/beautyalarm/mysql` | the database lives on NAS storage, not in a container layer |
+| `APP_TIMEZONE` | `Europe/Madrid` | every "today", due date and reminder resolves against this one zone (§4) |
+| `COOKIE_SECURE` | `true` | **required for the tunnel.** See the warning below |
+| `ALLOW_REGISTRATION` | `true` for now | you will turn it off in step 6 |
+| `WEB_PORT` | `8080` | only used on the LAN; the tunnel talks to the container directly |
+
+> ⚠️ **`COOKIE_SECURE` and how you connect must agree.** `true` tells the
+> browser to send the session cookie over HTTPS only. Through the tunnel that is
+> correct. But if you then open the app over plain `http://nas:8080` on the LAN,
+> the cookie is never stored and **sign-in silently fails** — you log in, get
+> bounced straight back to the sign-in screen, and nothing explains why. Tunnel
+> only: `true`. Plain-http LAN as well: `false`, and accept that the cookie also
+> travels unencrypted inside your house.
+
+## 3. Web Push keys
+
+```bash
+docker compose build api
+docker compose run --rm --no-deps --entrypoint python api scripts/generate_vapid_keys.py
+```
+
+`--entrypoint python` matters: the image's entrypoint runs `alembic upgrade
+head` before anything else, and the database does not exist yet at this point.
+Without it the command sits retrying for a minute and then exits.
+
+Paste the two values into `.env` as `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`,
+and set `VAPID_SUBJECT` to `mailto:your@email`.
+
+**Keep these.** They identify your server to the push services. Regenerating
+them invalidates every existing subscription, and each phone has to turn
+notifications off and on again. Back them up with the database.
+
+Without them the app works fine; the scheduler simply stays idle and says so at
+startup.
+
+## 4. First boot
+
+```bash
+docker compose up -d --build        # first build takes a few minutes
+docker compose logs -f api
+```
+
+Expect, in order: `entrypoint: migrations applied`, then
+`Application startup complete`, then `scheduler: started`. Then:
+
+```bash
+curl localhost:8080/api/healthz     # {"status":"ok","database":"ok"}
+```
+
+A clean volume boots straight to migrated tables — the container runs
+`alembic upgrade head` before starting the server, so there is no manual schema
+step.
+
+## 5. Cloudflare Tunnel
+
+In the Zero Trust dashboard: **Networks → Tunnels → Create a tunnel →
+Cloudflared**, name it, and copy the token. Put it in `.env` as
+`CLOUDFLARE_TUNNEL_TOKEN`, then add a **public hostname**:
+
+| Field | Value |
+|---|---|
+| Subdomain | `beauty` (or whatever you like) |
+| Domain | your domain |
+| Service type | `HTTP` |
+| URL | `web:80` |
+
+`web:80`, not `localhost:8080`: cloudflared runs in the same compose network and
+reaches nginx by service name.
+
+```bash
+docker compose --profile tunnel up -d
+docker compose logs cloudflared      # expect "Registered tunnel connection"
+```
+
+### Put Cloudflare Access in front of it
+
+Zero Trust → **Access → Applications → Add a self-hosted application**, pointing
+at the hostname, with a policy allowing your household's email addresses.
+
+This is not optional decoration. It is the assumption D5a is built on: the
+session cookie is a reasonable second layer, but Access is what keeps strangers
+away from the login form in the first place.
+
+## 6. Create the accounts, then close the door
+
+Open `https://beauty.yourdomain` and register one account per person.
+
+Then, in `.env`:
+
+```bash
+ALLOW_REGISTRATION=false
+```
+
+```bash
+docker compose up -d api
+```
+
+The repository is public, so the hostname is not a secret. With registration
+open, anyone who gets past Access — or anyone at all, if you skipped Access —
+can create an account on your NAS.
+
+To add somebody later, either flip the flag back briefly, or:
+
+```bash
+docker compose exec api python scripts/create_user.py
+```
+
+Forgotten password, same script:
+
+```bash
+docker compose exec api python scripts/create_user.py --reset them@example.com
+```
+
+## 7. Notifications on a phone
+
+1. Open the tunnel URL in the phone's browser and sign in.
+2. **Add to Home Screen.** On iOS this is mandatory: Safari only allows Web Push
+   for an installed PWA (16.4+). On Android it is merely better.
+3. Open it from the home screen icon, go to **Settings → Notifications → Turn
+   on**, and allow the permission prompt.
+4. **Send test.** A banner should arrive within a second or two.
+
+Each person subscribes their own devices, and each person's reminders go only to
+their own phones.
+
+> **The NAS has to be awake.** A PWA cannot schedule its own alarms, so the
+> reminder comes from the scheduler inside the API and travels out through the
+> browser vendor's push service (D1b). If the NAS sleeps or loses its
+> connection, the reminder does not happen. If you use disk hibernation, exclude
+> this volume or expect missed mornings.
+
+## 8. Backups
+
+```bash
+crontab -e
+```
+
+```
+15 3 * * * cd /volume1/docker/beautyalarm && ./scripts/backup.sh >> backup.log 2>&1
+```
+
+Dumps to `./backups`, keeping 30 days. Restore:
+
+```bash
+gunzip -c backups/beauty_alarm-2026-09-25.sql.gz | \
+  docker compose exec -T db mysql -u root -p"$MYSQL_ROOT_PASSWORD" beauty_alarm
+```
+
+> The script names dumps by date, so **a second run on the same day overwrites
+> the first**. Fine for a nightly cron; worth knowing before you run it by hand
+> next to a risky migration.
+
+Back up `.env` too, separately and privately. It holds the database passwords
+and the VAPID private key, and it is deliberately not in git.
+
+## 9. Updating
+
+```bash
+cd /volume1/docker/beautyalarm
+./scripts/backup.sh          # migrations run automatically on start
+git pull
+docker compose up -d --build
+docker compose logs -f api   # watch for "migrations applied"
+```
+
+Schema changes are Alembic revisions applied at boot, so an update is a pull and
+a rebuild. Take the backup first anyway: a migration that fails halfway is much
+less alarming when last night's dump is on disk.
+
+## Troubleshooting
+
+**Sign-in bounces straight back to the sign-in screen.** `COOKIE_SECURE=true`
+while you are on plain http. Either use the HTTPS tunnel or set it to `false`.
+
+**Everything is 401 after an update.** Sessions survive restarts, but not a
+database wipe. Sign in again.
+
+**A screen is blank with no error.** Usually the API is still migrating. Check
+`docker compose logs api`.
+
+**`docker compose config` shows port 3306.** The `COMPOSE_FILE` line is missing
+from `.env`, so you are running the development configuration. Go back to step 2.
+
+**Notifications never arrive.** Check in order: VAPID keys set,
+`scheduler: started` in the logs, the device subscribed in Settings, the PWA
+installed to the home screen on iOS, and the NAS awake at the notification time.
+
+**MySQL will not start after moving `DB_DATA_PATH`.** The directory must be on a
+real filesystem the container can own. A network share mounted into the NAS
+(SMB/NFS) will not do; MySQL needs proper file locking.

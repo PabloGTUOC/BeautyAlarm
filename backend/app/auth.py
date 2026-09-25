@@ -146,11 +146,37 @@ def optional_user(request: Request, db: DbSession = Depends(get_db)) -> Optional
 _attempts: Dict[str, List[float]] = {}
 
 
+def client_ip(request: Request) -> str:
+    """The caller's address as seen from outside the container network.
+
+    `request.client.host` is the *connecting* socket, which in production is
+    always nginx (D9) and behind the tunnel is always cloudflared. Keying the
+    limiter on that gives one bucket for the entire household: ten wrong
+    passwords from anybody would lock out everyone.
+
+    Both proxies are trustworthy here because the api service publishes no port
+    in the production compose file, so nothing but nginx can reach it and the
+    headers cannot be spoofed from outside. Cloudflare's own header wins when
+    present, since nginx only ever sees cloudflared.
+    """
+    for header in ("cf-connecting-ip", "x-real-ip"):
+        value = request.headers.get(header)
+        if value:
+            return value.strip()
+
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        # Leftmost is the original client; the rest are proxies it passed through.
+        return forwarded.split(",")[0].strip()
+
+    return request.client.host if request.client else "unknown"
+
+
 def rate_limit(request: Request) -> None:
     settings = get_settings()
     window = settings.auth_rate_window_seconds
     now = time.monotonic()
-    key = request.client.host if request.client else "unknown"
+    key = client_ip(request)
 
     recent = [t for t in _attempts.get(key, []) if now - t < window]
     if len(recent) >= settings.auth_rate_limit:

@@ -180,3 +180,47 @@ def test_repeated_attempts_are_rate_limited(client, monkeypatch):
         assert 429 in codes, codes
     finally:
         get_settings.cache_clear()
+
+
+# --- Rate limiting behind a proxy ---
+
+def test_the_limiter_sees_the_real_client_not_the_proxy(client, monkeypatch):
+    """In production every request reaches the API from nginx, and behind the
+    tunnel from cloudflared. Keying on the connecting socket would give the
+    whole household one bucket, so ten wrong passwords from a stranger would
+    lock everyone out."""
+    monkeypatch.setenv("AUTH_RATE_LIMIT", "3")
+    get_settings.cache_clear()
+    try:
+        attempt = lambda ip: client.post(
+            "/auth/login",
+            json={"email": "x@y.com", "password": "nope-nope-nope"},
+            headers={"X-Real-IP": ip},
+        ).status_code
+
+        # One address exhausts its own allowance...
+        codes = [attempt("203.0.113.7") for _ in range(5)]
+        assert 429 in codes
+
+        # ...without touching anybody else's.
+        assert attempt("203.0.113.8") == 401
+    finally:
+        get_settings.cache_clear()
+
+
+def test_cloudflares_header_wins_over_nginxs(client, monkeypatch):
+    """nginx only ever sees cloudflared, so CF-Connecting-IP is the real one."""
+    from app.auth import client_ip
+    from starlette.requests import Request
+
+    def make(headers):
+        scope = {
+            "type": "http", "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()],
+            "client": ("10.0.0.1", 1234),
+        }
+        return Request(scope)
+
+    assert client_ip(make({"CF-Connecting-IP": "198.51.100.5", "X-Real-IP": "172.18.0.4"})) == "198.51.100.5"
+    assert client_ip(make({"X-Real-IP": "172.18.0.4"})) == "172.18.0.4"
+    assert client_ip(make({"X-Forwarded-For": "198.51.100.5, 172.18.0.4"})) == "198.51.100.5"
+    assert client_ip(make({})) == "10.0.0.1"

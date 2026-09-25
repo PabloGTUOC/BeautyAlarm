@@ -52,6 +52,8 @@ particularly before exposing the tunnel.
 
 ## Read these first
 
+0. **[DEPLOY.md](DEPLOY.md)** — the NAS runbook. Read it before changing
+   anything about compose, the images or the cookie settings.
 1. **[PRODUCT.md](PRODUCT.md)** — who this is for and the design principles any
    UI work answers to, including the 44px target floor and the anti-references.
 2. **[specs.md](specs.md)** — the locked v1 specification. Decisions D1a–D14 in
@@ -117,6 +119,15 @@ before it ends.** Specifically:
   `routine_products.position`, and may own none. Read them with
   `routine.products`, never `routine.product` — that attribute is gone. One
   check-off still covers the whole routine (D6).
+* **The dev override is applied by default, which is a production trap.**
+  `docker compose up` loads `docker-compose.override.yml` unless `COMPOSE_FILE`
+  says otherwise, and that override publishes MySQL and the API and mounts
+  source. Servers set `COMPOSE_FILE=docker-compose.yml` in `.env` (DEPLOY.md).
+* **Behind nginx, `request.client.host` is always nginx**, and behind the tunnel
+  always cloudflared. Anything that needs the real caller uses
+  `auth.client_ip()`, which prefers `CF-Connecting-IP` then `X-Real-IP`. The
+  auth rate limiter keyed on the socket at first, which gave the whole household
+  one bucket.
 * **A tracked routine has three states, not a boolean** (D11):
   `days_since < target` is **waiting**, `== target` is **due**, `> target` is
   **overdue**. The day the target is reached is the day to act. Collapsing due
