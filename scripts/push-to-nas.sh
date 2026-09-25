@@ -2,13 +2,24 @@
 # Deploy the working tree on THIS machine to the NAS over SSH, without going
 # through GitHub. Run it from the repository root:
 #
-#   ./scripts/push-to-nas.sh                 deploy
-#   ./scripts/push-to-nas.sh --dry-run       show what would be copied
+#   ./scripts/push-to-nas.sh                 copy source, build on the NAS
+#   ./scripts/push-to-nas.sh --build-here     cross-build here, ship the images
+#   ./scripts/push-to-nas.sh --dry-run        show what would be copied
 #   NAS=root@192.168.1.50 ./scripts/push-to-nas.sh
 #
-# Source is copied and built on the NAS, not built here and shipped: this
-# machine is arm64 and the NAS is x86_64, so locally built images would not run
-# there, and mysqlclient compiles natively during the build.
+# Two ways to get the images, both valid:
+#
+#   default        copy the source and build on the NAS. Native, no emulation,
+#                  and the transfer is under a megabyte. The NAS does the work.
+#
+#   --build-here   cross-build with buildx for the NAS's architecture, then
+#                  stream the images over SSH. This machine does the work; the
+#                  NAS needs no build toolchain. The backend compiles
+#                  mysqlclient under emulation, so expect a minute or two, and
+#                  the transfer is a few hundred megabytes rather than one.
+#
+# Either way the target architecture is detected from the NAS rather than
+# assumed, and --build-here passes it to buildx explicitly.
 #
 # Never copied, because each would do damage:
 #   .env       the NAS has its own, with its own passwords and COOKIE_SECURE=true
@@ -20,12 +31,20 @@ set -euo pipefail
 NAS="${NAS:-root@nas}"
 INSTALL_DIR="${INSTALL_DIR:-/srv/dev-disk-by-uuid-cccff270-64d8-4abd-bd78-a4bfdea7493b/docker-data/BeautyAlarm}"
 PROXY_NETWORK="${PROXY_NETWORK:-proxy-network}"
-DRY_RUN=""
-[ "${1:-}" = "--dry-run" ] && DRY_RUN="--dry-run"
 
 bold() { printf '\033[1m%s\033[0m\n' "$1"; }
 ok()   { printf '  \033[32m✓\033[0m %s\n' "$1"; }
 die()  { printf '\033[31m✗ %s\033[0m\n' "$1" >&2; exit 1; }
+
+DRY_RUN=""
+BUILD_HERE=""
+for arg in "$@"; do
+    case "$arg" in
+        --dry-run)    DRY_RUN="--dry-run" ;;
+        --build-here) BUILD_HERE=1 ;;
+        *) die "unknown option: $arg" ;;
+    esac
+done
 
 [ -f docker-compose.yml ] && [ -d backend ] || die "run this from the repository root"
 
@@ -58,7 +77,16 @@ ssh -o BatchMode=yes -o ConnectTimeout=10 "$NAS" true 2>/dev/null \
 ok "ssh to $NAS works"
 
 REMOTE_ARCH="$(ssh "$NAS" 'uname -m')"
-ok "NAS architecture: $REMOTE_ARCH (building there, so this machine's $(uname -m) does not matter)"
+case "$REMOTE_ARCH" in
+    x86_64|amd64)  PLATFORM=linux/amd64 ;;
+    aarch64|arm64) PLATFORM=linux/arm64 ;;
+    *) die "unrecognised NAS architecture '$REMOTE_ARCH'" ;;
+esac
+if [ -n "$BUILD_HERE" ]; then
+    ok "NAS is $REMOTE_ARCH; cross-building $PLATFORM here (this machine is $(uname -m))"
+else
+    ok "NAS is $REMOTE_ARCH; building there natively"
+fi
 
 ssh "$NAS" 'command -v rsync >/dev/null' \
     || die "rsync is not installed on the NAS. Install it (apt install rsync) or deploy from git instead."
@@ -80,5 +108,44 @@ if [ -n "$DRY_RUN" ]; then
 fi
 ok "source at $NAS:$INSTALL_DIR"
 
+REMOTE_ENV="SKIP_FETCH=1 INSTALL_DIR='$INSTALL_DIR' PROXY_NETWORK='$PROXY_NETWORK'"
+
+if [ -n "$BUILD_HERE" ]; then
+    bold "Cross-building for $PLATFORM"
+    docker buildx version >/dev/null 2>&1 || die "docker buildx is required for --build-here"
+
+    # Two details that matter, both learned the hard way:
+    #
+    #  * `--output type=docker` writes exactly the requested platform. Building
+    #    with --load and then `docker save` does not: on Docker's containerd
+    #    image store a tag can hold an index of several platforms, and `load`
+    #    resolves it against the *local* host, so an amd64 build round-tripped
+    #    back as arm64.
+    #  * The deploy tag is its own name, not beautyalarm-api:latest, so it can
+    #    never collide with an image this machine built natively for itself.
+    #    It is renamed to what compose expects on the far side.
+    ARCH_TAG="${PLATFORM#linux/}"
+    for svc in api web; do
+        src="./backend"; [ "$svc" = web ] && src="./frontend"
+        printf '  building %s...\n' "$svc"
+        docker buildx build --platform "$PLATFORM" \
+            -t "beautyalarm-deploy-$svc:$ARCH_TAG" \
+            --output "type=docker,dest=-" "$src" \
+            | gzip -1 | ssh "$NAS" 'gunzip | docker load' | sed 's/^/    /'
+    done
+
+    # Verify on the NAS, not here: this machine cannot see what actually landed.
+    bold "Checking what landed"
+    ssh "$NAS" "set -e
+        for svc in api web; do
+            got=\$(docker image inspect beautyalarm-deploy-\$svc:$ARCH_TAG --format '{{.Os}}/{{.Architecture}}')
+            [ \"\$got\" = '$PLATFORM' ] || { echo \"\$svc loaded as \$got, expected $PLATFORM\" >&2; exit 1; }
+            echo \"  beautyalarm-\$svc is \$got\"
+            docker tag beautyalarm-deploy-\$svc:$ARCH_TAG beautyalarm-\$svc:latest
+        done" || die "the images that arrived are the wrong architecture"
+    ok "images loaded and tagged for compose"
+    REMOTE_ENV="$REMOTE_ENV SKIP_BUILD=1"
+fi
+
 bold "Deploying on the NAS"
-ssh -t "$NAS" "cd '$INSTALL_DIR' && SKIP_FETCH=1 INSTALL_DIR='$INSTALL_DIR' PROXY_NETWORK='$PROXY_NETWORK' bash scripts/deploy-nas.sh"
+ssh -t "$NAS" "cd '$INSTALL_DIR' && $REMOTE_ENV bash scripts/deploy-nas.sh"

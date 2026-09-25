@@ -13,6 +13,9 @@
 # INSTALL_DIR. That is how scripts/push-to-nas.sh drives it after rsyncing the
 # working tree from a laptop, for deploying code that is not in the remote yet.
 #
+# SKIP_BUILD=1 expects the images to be present already, loaded by
+# push-to-nas.sh --build-here after cross-building them on the laptop.
+#
 # What it does NOT do: create accounts (you do that in the app), configure Nginx
 # Proxy Manager (it prints the exact fields), or open any port.
 set -euo pipefail
@@ -98,6 +101,9 @@ def put(key, value):
     t = re.sub(pattern, line, t) if re.search(pattern, t) else t + f"\n{line}\n"
 
 put("COMPOSE_FILE", "docker-compose.yml:docker-compose.proxy.yml")
+# Pinned so image tags are predictable (beautyalarm-api, beautyalarm-web)
+# whatever the directory is called. push-to-nas.sh --build-here relies on it.
+put("COMPOSE_PROJECT_NAME", "beautyalarm")
 put("PROXY_NETWORK", network)
 put("MYSQL_PASSWORD", db_pw)
 put("MYSQL_ROOT_PASSWORD", root_pw)
@@ -119,7 +125,7 @@ if grep -q '^VAPID_PRIVATE_KEY=.\+' .env; then
     ok "VAPID keys already set, left untouched"
 else
     bold "Generating Web Push keys"
-    docker compose build api >/dev/null
+    [ -n "${SKIP_BUILD:-}" ] || docker compose build api >/dev/null
     # --entrypoint python: the image's entrypoint migrates first, and there is
     # no database yet at this point.
     KEYS="$(docker compose run --rm --no-deps --entrypoint python api scripts/generate_vapid_keys.py)"
@@ -154,8 +160,16 @@ mkdir -p backups && ok "backups/ ready"
 bold "Starting the stack"
 
 docker compose config >/dev/null || die "compose configuration is invalid"
-docker compose up -d --build
-ok "containers up"
+if [ -n "${SKIP_BUILD:-}" ]; then
+    # Images were cross-built on the laptop and loaded; --no-build makes a
+    # missing one an immediate, obvious failure rather than a silent rebuild
+    # that would produce the wrong architecture or stale code.
+    docker compose up -d --no-build
+    ok "containers up from the pre-loaded images"
+else
+    docker compose up -d --build
+    ok "containers up"
+fi
 
 printf '  waiting for the API'
 for i in $(seq 1 60); do

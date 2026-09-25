@@ -37,14 +37,31 @@ If the code you want on the NAS is on your machine and not pushed yet, skip the
 clone entirely:
 
 ```bash
-./scripts/push-to-nas.sh --dry-run    # see exactly what would be copied
-./scripts/push-to-nas.sh              # copy, then deploy
+./scripts/push-to-nas.sh --dry-run      # see exactly what would be copied
+./scripts/push-to-nas.sh                # copy source, build on the NAS
+./scripts/push-to-nas.sh --build-here   # cross-build here, ship the images
 ```
 
-It rsyncs the working tree over SSH and runs `deploy-nas.sh` there with
-`SKIP_FETCH=1`. The source is built **on the NAS**, not here: a laptop on Apple
-Silicon produces arm64 images that will not run on an x86_64 NAS, and
-`mysqlclient` compiles natively during the build.
+Both work; pick by where you want the CPU time spent.
+
+| | default | `--build-here` |
+|---|---|---|
+| Builds on | the NAS, natively | this machine, via buildx |
+| Transfers | under 1 MB of source | ~174 MB of images |
+| Needs on the NAS | a working Docker build | nothing but Docker |
+| Speed | native, no emulation | backend compiles `mysqlclient` under emulation, a minute or two |
+
+The target architecture is read from the NAS with `uname -m` rather than
+assumed, and `--build-here` passes it to buildx explicitly.
+
+> **Why `--build-here` uses `--output type=docker` and a dedicated tag.**
+> Building with `--load` and then `docker save` is not reliable: on Docker's
+> containerd image store a tag can hold an index of several platforms, and
+> `docker load` resolves it against the *local* host. An amd64 build round-tripped
+> back as arm64 in testing. Writing the platform straight to the output stream
+> avoids that, the deploy tag cannot collide with an image this machine built for
+> itself, and the script verifies the architecture **on the NAS** before
+> deploying, because this machine cannot see what actually landed.
 
 Four things are never copied, because each would do damage:
 
