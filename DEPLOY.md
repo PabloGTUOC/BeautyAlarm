@@ -1,41 +1,75 @@
 # Deploying to a NAS
 
-For a NAS with SSH access and Docker Compose v2, reached from anywhere through
-a Cloudflare Tunnel. Everything runs on your hardware; the only third parties
-are Cloudflare and the browser vendor's push service.
+Written for **OpenMediaVault with SSH and Docker Compose v2**, behind an
+existing **Nginx Proxy Manager** container, reached through a **Cloudflare
+Tunnel** that already terminates at that proxy. Everything runs on your
+hardware; the only third parties are Cloudflare and the browser vendor's push
+service.
 
-The stack is four containers: MySQL, the FastAPI API, nginx serving the PWA and
-proxying `/api/`, and `cloudflared`. Only nginx is reachable from outside, and
-only through the tunnel.
+```
+Internet → Cloudflare → cloudflared → Nginx Proxy Manager → web (nginx) → api → db
+              (yours, already running)        │                    │
+                                              └── shared docker network
+```
+
+Three containers of our own: MySQL, the FastAPI API, and an nginx that serves
+the PWA and proxies `/api/` to the API. The API publishes no port at all; only
+nginx is reachable, and only from your proxy.
+
+**The `cloudflared` service in `docker-compose.yml` stays unused.** It sits
+behind a profile and only starts with `--profile tunnel`, which you will not
+use, because your own tunnel already fronts NPM.
 
 ---
 
 ## 1. Before you start
 
-* **x86_64 NAS** (specs.md §8 assumes an AMD Ryzen box). On ARM the images build
-  too, but `mysql:8.0` has no official 32-bit ARM build.
+* **x86_64** (specs.md §8 assumes an AMD Ryzen box). On ARM the images build,
+  but `mysql:8.0` has no official 32-bit ARM build.
 * **Docker Compose v2** — `docker compose version` should print v2.x, not v1.
-* **~2 GB free** for images, plus whatever the database grows to. It will be
-  tiny: a few thousand rows a year.
-* A domain on Cloudflare, for the tunnel.
+  On OMV this comes from omv-extras' Docker plugin.
+* **~2 GB free** for images, plus the database, which will stay tiny.
+* Your NPM container's **docker network name**, from step 2.
 
 ## 2. Clone and configure
 
+Put the stack on a real data filesystem, not on the OMV system disk. Whatever
+shared folder you made for Docker, e.g. `/srv/dev-disk-by-uuid-…/appdata` or a
+path you bind through OMV's shared folders:
+
 ```bash
 ssh you@nas
-mkdir -p /volume1/docker && cd /volume1/docker
+cd /srv/<your-docker-share>          # wherever you created the space
 git clone https://github.com/PabloGTUOC/BeautyAlarm.git beautyalarm
 cd beautyalarm
 cp .env.example .env
 ```
 
-### The one line that matters most
-
-Put this at the top of `.env`:
+### Find your Nginx Proxy Manager network
 
 ```bash
-COMPOSE_FILE=docker-compose.yml
+docker ps --format '{{.Names}}' | grep -i nginx      # find the NPM container
+docker inspect <npm-container> \
+  -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}'
 ```
+
+That prints one or more network names, commonly something like `npm_default`,
+`nginx-proxy-manager_default` or a hand-made `proxy`. You want the one your
+other proxied services are also on. Keep it for the next step.
+
+### The two lines that matter most
+
+Put these at the top of `.env`:
+
+```bash
+COMPOSE_FILE=docker-compose.yml:docker-compose.proxy.yml
+PROXY_NETWORK=npm_default          # whatever you found above
+```
+
+`docker-compose.proxy.yml` joins the web container to that existing network and
+gives it the stable alias **`beautyalarm-web`**, which is what you will point
+NPM at. Without the overlay, NPM cannot reach it at all except through a
+published port.
 
 **Without it, `docker compose up` on the NAS silently loads
 `docker-compose.override.yml`**, which exists for development: it publishes
@@ -66,15 +100,17 @@ python3 -c "import secrets; print(secrets.token_urlsafe(24))"   # MYSQL_ROOT_PAS
 | `APP_TIMEZONE` | `Europe/Madrid` | every "today", due date and reminder resolves against this one zone (§4) |
 | `COOKIE_SECURE` | `true` | **required for the tunnel.** See the warning below |
 | `ALLOW_REGISTRATION` | `true` for now | you will turn it off in step 6 |
-| `WEB_PORT` | `8080` | only used on the LAN; the tunnel talks to the container directly |
+| `WEB_PORT` | `8080` | only for reaching it directly on the LAN; NPM uses the container network, not this port |
 
 > ⚠️ **`COOKIE_SECURE` and how you connect must agree.** `true` tells the
 > browser to send the session cookie over HTTPS only. Through the tunnel that is
 > correct. But if you then open the app over plain `http://nas:8080` on the LAN,
 > the cookie is never stored and **sign-in silently fails** — you log in, get
-> bounced straight back to the sign-in screen, and nothing explains why. Tunnel
-> only: `true`. Plain-http LAN as well: `false`, and accept that the cookie also
-> travels unencrypted inside your house.
+> bounced straight back to the sign-in screen, and nothing explains why.
+>
+> You are going through Cloudflare, so set it to **`true`** and use the
+> hostname, not the LAN port, on phones. Keep `http://nas:8080` for
+> troubleshooting the API with `curl`, not for signing in.
 
 ## 3. Web Push keys
 
@@ -115,26 +151,54 @@ A clean volume boots straight to migrated tables — the container runs
 `alembic upgrade head` before starting the server, so there is no manual schema
 step.
 
-## 5. Cloudflare Tunnel
+## 5. Nginx Proxy Manager and the tunnel
 
-In the Zero Trust dashboard: **Networks → Tunnels → Create a tunnel →
-Cloudflared**, name it, and copy the token. Put it in `.env` as
-`CLOUDFLARE_TUNNEL_TOKEN`, then add a **public hostname**:
+Your tunnel already points at NPM, so this is two entries, not a new tunnel.
+
+### In Cloudflare Zero Trust
+
+On your **existing** tunnel, add a public hostname:
 
 | Field | Value |
 |---|---|
-| Subdomain | `beauty` (or whatever you like) |
+| Subdomain | `beauty` |
 | Domain | your domain |
-| Service type | `HTTP` |
-| URL | `web:80` |
+| Service | `HTTP` → your NPM container, exactly as your other hostnames do it |
 
-`web:80`, not `localhost:8080`: cloudflared runs in the same compose network and
-reaches nginx by service name.
+### In Nginx Proxy Manager
+
+**Hosts → Proxy Hosts → Add Proxy Host:**
+
+| Field | Value |
+|---|---|
+| Domain Names | `beauty.yourdomain.com` |
+| Scheme | `http` |
+| Forward Hostname / IP | `beautyalarm-web` |
+| Forward Port | `80` |
+| Cache Assets | **off** |
+| Block Common Exploits | on |
+| Websockets Support | off (nothing here uses them) |
+
+`beautyalarm-web` is the alias from `docker-compose.proxy.yml`. Using the alias
+rather than the generated container name means renaming the project directory
+cannot silently break routing.
+
+**Leave Cache Assets off.** The app already sets its own caching: fingerprinted
+assets for a year, and `no-cache` on `sw.js` and the manifest. A proxy cache in
+front of a service worker pins clients to an old build in a way that is very
+hard to diagnose.
+
+**SSL tab:** if Cloudflare terminates TLS and reaches NPM over http, you need
+nothing here. If your other hosts use a certificate at NPM, match them.
+
+Check it resolves from the NAS before touching a phone:
 
 ```bash
-docker compose --profile tunnel up -d
-docker compose logs cloudflared      # expect "Registered tunnel connection"
+docker compose exec web wget -qO- http://localhost/api/healthz    # inside the stack
+curl -s https://beauty.yourdomain.com/api/healthz                  # through everything
 ```
+
+Both should print `{"status":"ok","database":"ok"}`.
 
 ### Put Cloudflare Access in front of it
 
@@ -251,4 +315,33 @@ installed to the home screen on iOS, and the NAS awake at the notification time.
 
 **MySQL will not start after moving `DB_DATA_PATH`.** The directory must be on a
 real filesystem the container can own. A network share mounted into the NAS
-(SMB/NFS) will not do; MySQL needs proper file locking.
+(SMB/NFS) will not do; MySQL needs proper file locking. On OMV, point it at a
+path on a data disk, not at the system disk and not at a remote mount.
+
+**MySQL exits immediately with a permissions error.** OMV shared folders often
+carry ACLs that the container's `mysql` user (uid 999) cannot write through.
+Give the data directory to it explicitly:
+
+```bash
+mkdir -p "$DB_DATA_PATH" && chown -R 999:999 "$DB_DATA_PATH"
+```
+
+**NPM shows "502 Bad Gateway".** Either the web container is not on NPM's
+network, or the alias is wrong. Check from inside NPM itself, which is the only
+place that proves reachability:
+
+```bash
+docker exec <npm-container> ping -c1 beautyalarm-web
+docker network inspect $PROXY_NETWORK -f '{{range .Containers}}{{.Name}} {{end}}'
+```
+
+The second should list both NPM and `beautyalarm-web-1`.
+
+**Everyone gets "Too many attempts" at once.** The rate limiter has fallen back
+to keying on a proxy address instead of the caller. It reads `CF-Connecting-IP`,
+then the leftmost `X-Forwarded-For`, then `X-Real-IP`; if NPM is stripping all
+three, the whole household shares one bucket. Confirm what arrives:
+
+```bash
+docker compose logs api | grep "auth/login"
+```

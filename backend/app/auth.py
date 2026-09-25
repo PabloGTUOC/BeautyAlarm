@@ -154,20 +154,28 @@ def client_ip(request: Request) -> str:
     limiter on that gives one bucket for the entire household: ten wrong
     passwords from anybody would lock out everyone.
 
-    Both proxies are trustworthy here because the api service publishes no port
-    in the production compose file, so nothing but nginx can reach it and the
-    headers cannot be spoofed from outside. Cloudflare's own header wins when
-    present, since nginx only ever sees cloudflared.
+    These headers are trustworthy here because the api service publishes no port
+    in the production compose file, so nothing but the stack's own nginx can
+    reach it and nothing outside can forge them.
     """
-    for header in ("cf-connecting-ip", "x-real-ip"):
-        value = request.headers.get(header)
-        if value:
-            return value.strip()
+    # Cloudflare's own header first: when the tunnel is in the path it is the
+    # most trustworthy, and it survives every hop after it.
+    cf = request.headers.get("cf-connecting-ip")
+    if cf:
+        return cf.strip()
 
+    # Then X-Forwarded-For, whose leftmost entry is the original client. It is
+    # checked before X-Real-IP because it accumulates across a chain, while
+    # X-Real-IP only ever names the hop immediately in front.
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
-        # Leftmost is the original client; the rest are proxies it passed through.
-        return forwarded.split(",")[0].strip()
+        first = forwarded.split(",")[0].strip()
+        if first:
+            return first
+
+    real = request.headers.get("x-real-ip")
+    if real:
+        return real.strip()
 
     return request.client.host if request.client else "unknown"
 

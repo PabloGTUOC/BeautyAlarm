@@ -1,0 +1,27 @@
+# Attaches the web container to an existing reverse proxy's Docker network, so
+# that proxy (Nginx Proxy Manager, SWAG, Traefik, a plain nginx container) can
+# reach it by name over the container network instead of via a published port.
+#
+# Enable it from .env, alongside the production file:
+#
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.proxy.yml
+#   PROXY_NETWORK=<the docker network your reverse proxy is on>
+#
+# Find the network name with:
+#   docker inspect <your-proxy-container> -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}'
+#
+# The alias is what the proxy forwards to. It is spelled out rather than left as
+# the generated container name (beautyalarm-web-1), which changes if the project
+# directory is ever renamed and would silently break the proxy host.
+services:
+  web:
+    networks:
+      default:
+      proxy:
+        aliases:
+          - beautyalarm-web
+
+networks:
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:?set PROXY_NETWORK in .env to your reverse proxy's docker network}
