@@ -15,6 +15,10 @@
 # directory is ever renamed and would silently break the proxy host.
 services:
   web:
+    # Nothing is published: the proxy reaches this container over the shared
+    # network, so a host port would be redundant and is a live collision risk.
+    # On this NAS, Nginx Proxy Manager already owns 8080, which is our default.
+    ports: !reset []
     networks:
       default:
       proxy:

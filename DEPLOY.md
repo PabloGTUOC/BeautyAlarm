@@ -144,7 +144,13 @@ Expect, in order: `entrypoint: migrations applied`, then
 `Application startup complete`, then `scheduler: started`. Then:
 
 ```bash
-curl localhost:8080/api/healthz     # {"status":"ok","database":"ok"}
+docker compose exec web wget -qO- http://127.0.0.1/api/healthz
+# {"status":"ok","database":"ok"}
+#
+# 127.0.0.1 rather than localhost: inside the container localhost also resolves
+# to ::1, busybox wget tries that first, and nginx listens on IPv4 only. Nothing
+# real is affected — the proxy reaches the container over IPv4 — but a probe
+# written the obvious way reports "connection refused" on a healthy stack.
 ```
 
 A clean volume boots straight to migrated tables — the container runs
@@ -194,7 +200,7 @@ nothing here. If your other hosts use a certificate at NPM, match them.
 Check it resolves from the NAS before touching a phone:
 
 ```bash
-docker compose exec web wget -qO- http://localhost/api/healthz    # inside the stack
+docker compose exec web wget -qO- http://127.0.0.1/api/healthz     # inside the stack
 curl -s https://beauty.yourdomain.com/api/healthz                  # through everything
 ```
 
