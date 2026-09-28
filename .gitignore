@@ -24,6 +24,8 @@ venv/
 # Local environment and data
 data/
 backups/
+# The real deployment target; scripts/nas.env.example is the committed template.
+scripts/nas.env
 
 # Frontend
 node_modules/

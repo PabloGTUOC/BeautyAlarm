@@ -28,6 +28,12 @@
 #   node_modules, dist, caches — rebuilt inside the image anyway
 set -euo pipefail
 
+# Local settings, if present, override the defaults below. scripts/nas.env is
+# gitignored: put the actual host in there rather than in this file, which is
+# published. It is a plain shell fragment, e.g.
+#   NAS=root@192.168.1.50
+[ -f "$(dirname "$0")/nas.env" ] && . "$(dirname "$0")/nas.env"
+
 NAS="${NAS:-root@nas}"
 INSTALL_DIR="${INSTALL_DIR:-/srv/dev-disk-by-uuid-cccff270-64d8-4abd-bd78-a4bfdea7493b/docker-data/BeautyAlarm}"
 PROXY_NETWORK="${PROXY_NETWORK:-proxy-network}"
@@ -55,6 +61,8 @@ EXCLUDES=(
     # that would otherwise swallow it. The deploy script needs it to build the
     # NAS's own .env, and .gitignore makes the same exception for the same reason.
     --include '.env.example'
+    # Local to this machine: the NAS has no use for how this machine reaches it.
+    --exclude 'scripts/nas.env'
     --exclude '.git/'
     --exclude '.env'
     --exclude '.env.*'
