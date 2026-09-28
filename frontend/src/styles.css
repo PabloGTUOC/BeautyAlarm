@@ -93,6 +93,7 @@ h2::before {
 h2.section-morning { --section-dot: var(--morning); }
 h2.section-night { --section-dot: var(--night); }
 h2.section-tracking { --section-dot: var(--accent); }
+h2.section-later { --section-dot: var(--border); }
 
 button { font: inherit; cursor: pointer; }
 

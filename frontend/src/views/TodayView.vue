@@ -3,8 +3,10 @@ import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import TodayRow from '../components/TodayRow.vue'
 import TrackingRow from '../components/TrackingRow.vue'
+import TrackingRowCompact from '../components/TrackingRowCompact.vue'
 import { api } from '../api'
 import { fromLocalIsoDate, toLocalIsoDate } from '../dates'
+import * as today from '../today'
 import type { LogStatus, Streak, TodayEntry, TodayResponse, TrackingEntry } from '../types'
 
 const data = ref<TodayResponse | null>(null)
@@ -18,30 +20,31 @@ const streak = ref<Streak | null>(null)
 const hasAnyRoutine = ref<boolean | null>(null)
 
 const entries = computed(() => data.value?.entries ?? [])
-const morning = computed(() => entriesFor('morning'))
-const night = computed(() => entriesFor('night'))
 const tracking = computed(() => data.value?.tracking ?? [])
 
-const doneCount = computed(
-  () => entries.value.filter((e) => e.log?.status === 'completed').length
-)
+// Grouped by urgency rather than by category (G51). The rules live in
+// src/today.ts so they can be tested without mounting this view.
+const urgent = computed(() => today.urgent(tracking.value))
+const morning = computed(() => today.pending(entries.value, 'morning'))
+const night = computed(() => today.pending(entries.value, 'night'))
+const doneToday = computed(() => today.actioned(entries.value))
+const comingUp = computed(() => today.waiting(tracking.value))
 
-/** Nothing left pending. A skipped routine counts as dealt with: the day is
- *  over either way, and pretending otherwise would leave the screen stuck. */
-const allActioned = computed(
-  () => entries.value.length > 0 && entries.value.every((e) => e.log !== null)
-)
-/** Everything actually done, as opposed to partly skipped. Only this earns the
- *  streak line; celebrating a day of skips would be a lie. */
+const doneSummary = computed(() => today.doneSummary(entries.value))
+const finished = computed(() => today.isFinished(entries.value, tracking.value))
 const allCompleted = computed(
   () => entries.value.length > 0 && entries.value.every((e) => e.log?.status === 'completed')
-)
-const skippedCount = computed(
-  () => entries.value.filter((e) => e.log?.status === 'skipped').length
 )
 
 /** Nothing scheduled and nothing tracked. Distinct from "finished". */
 const nothingToShow = computed(() => entries.value.length === 0 && tracking.value.length === 0)
+
+/** Nothing was due today and nothing is pressing, but things are being tracked.
+ *  Without this the screen would show only "Coming up" and never actually say
+ *  today is clear, which is the one thing the reader opened it to find out. */
+const nothingDueToday = computed(
+  () => !nothingToShow.value && entries.value.length === 0 && urgent.value.length === 0
+)
 
 const heading = computed(() => {
   // Falls back to the device's date so the one always-true piece of context
@@ -54,14 +57,7 @@ const heading = computed(() => {
   })
 })
 
-function entriesFor(period: 'morning' | 'night'): TodayEntry[] {
-  return entries.value.filter((e) => e.routine.time_period === period)
-}
-
-function sectionCount(list: TodayEntry[]): string {
-  const done = list.filter((e) => e.log?.status === 'completed').length
-  return `${done}/${list.length}`
-}
+const slotCount = (period: 'morning' | 'night') => today.slotCount(entries.value, period)
 
 async function load(): Promise<void> {
   loading.value = true
@@ -70,7 +66,7 @@ async function load(): Promise<void> {
     data.value = await api.today()
 
     // Only worth a round trip once the day is finished.
-    if (allCompleted.value && streak.value === null) {
+    if (finished.value && allCompleted.value && streak.value === null) {
       streak.value = await api.streak().catch(() => null)
     }
     // Only worth asking when there is nothing at all to show: it is the one
@@ -147,23 +143,38 @@ onMounted(load)
       </template>
     </div>
 
+    <p v-else-if="nothingDueToday" class="clear">
+      Nothing due today.
+    </p>
+
     <!-- The end of the daily path, and the only place the streak is visible
-         without opening another tab. -->
-    <div v-else-if="allActioned" class="finished" role="status">
+         without opening another tab. Requires the trackers to be clear too, or
+         it would announce "All done" above an overdue one. -->
+    <div v-else-if="finished" class="finished" role="status">
       <p class="finished-line">
         {{ allCompleted ? 'All done for today.' : 'Nothing left for today.' }}
       </p>
       <p v-if="allCompleted && streak" class="muted">
         {{ streak.current }} {{ streak.current === 1 ? 'day' : 'days' }} in a row.
       </p>
-      <p v-else-if="!allCompleted" class="muted">
-        {{ doneCount }} done, {{ skippedCount }} skipped.
-      </p>
+      <!-- No counts here: the "Done today" line immediately below states them,
+           and saying it twice in adjacent rows reads as a stutter. The streak
+           above is different information, so it stays. -->
     </div>
+
+    <!-- Needs doing now. No heading: the OVERDUE and DUE badges say it, and at
+         the top of the screen there is nothing it could be confused with. -->
+    <TrackingRow
+      v-for="entry in urgent"
+      :key="entry.routine.id"
+      :entry="entry"
+      :busy="busyRoutine === entry.routine.id"
+      @done="markTracked(entry)"
+    />
 
     <template v-if="morning.length">
       <h2 class="section-morning">
-        Morning <span class="count">{{ sectionCount(morning) }}</span>
+        Morning <span class="count">{{ slotCount('morning') }}</span>
       </h2>
       <TodayRow
         v-for="entry in morning"
@@ -177,7 +188,7 @@ onMounted(load)
 
     <template v-if="night.length">
       <h2 class="section-night">
-        Night <span class="count">{{ sectionCount(night) }}</span>
+        Night <span class="count">{{ slotCount('night') }}</span>
       </h2>
       <TodayRow
         v-for="entry in night"
@@ -189,16 +200,33 @@ onMounted(load)
       />
     </template>
 
-    <!-- Always shown, not only when overdue: the counter is the feature (D11). -->
-    <template v-if="tracking.length">
-      <h2 class="section-tracking">Tracking</h2>
-      <TrackingRow
-        v-for="entry in tracking"
+    <!-- Finished items fold away rather than padding the list, but stay one tap
+         from their Undo. <details> so it is keyboard and screen-reader native. -->
+    <details v-if="doneToday.length" class="done-today">
+      <summary>{{ doneSummary }}</summary>
+      <TodayRow
+        v-for="entry in doneToday"
         :key="entry.routine.id"
         :entry="entry"
         :busy="busyRoutine === entry.routine.id"
-        @done="markTracked(entry)"
+        @log="log(entry, $event)"
+        @undo="undo(entry)"
       />
+    </details>
+
+    <!-- Not due for a while. Present so you know it is being counted, quiet
+         because it wants nothing from you today. -->
+    <template v-if="comingUp.length">
+      <h2 class="section-later">Coming up</h2>
+      <div class="later">
+        <TrackingRowCompact
+          v-for="entry in comingUp"
+          :key="entry.routine.id"
+          :entry="entry"
+          :busy="busyRoutine === entry.routine.id"
+          @done="markTracked(entry)"
+        />
+      </div>
     </template>
   </template>
 </template>
@@ -234,6 +262,55 @@ onMounted(load)
   letter-spacing: -0.01em;
 }
 .finished .muted { margin: 0; }
+
+/* A day with nothing due but trackers still counting. Says so plainly rather
+   than leaving the reader to infer it from an absence. */
+.clear {
+  margin: 0.5rem 0 0.25rem;
+  font-size: 1.0625rem;
+  color: var(--text-muted);
+}
+
+/* Finished items: one quiet line that opens. Styled as a row rather than a
+   card so it reads as a footnote to the list above, not another item in it. */
+.done-today {
+  margin: 0.25rem 0 0.5rem;
+}
+.done-today > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: var(--tap);
+  padding: 0 0.5rem;
+  border-radius: var(--radius);
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  cursor: pointer;
+  list-style: none;
+}
+.done-today > summary::-webkit-details-marker { display: none; }
+.done-today > summary::before {
+  content: '✓';
+  font-weight: 700;
+  color: var(--success);
+}
+.done-today > summary::after {
+  content: '⌄';
+  margin-inline-start: auto;
+  transition: transform var(--fast) var(--ease);
+}
+.done-today[open] > summary::after { transform: rotate(180deg); }
+.done-today > summary:hover { background: var(--surface-alt); }
+.done-today[open] > summary { margin-bottom: 0.5rem; }
+
+/* The bottom block is one bordered list, not a stack of cards: cards here would
+   give the least urgent things the same weight as the most. */
+.later {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
 
 /* Progress at a glance, without turning the heading into a metric. */
 .count {

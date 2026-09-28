@@ -59,7 +59,7 @@ particularly before exposing the tunnel.
 2. **[specs.md](specs.md)** — the locked v1 specification. Decisions D1a–D14 in
    §3 resolve the ambiguities in the original brief. Treat them as settled;
    changing one is a spec change, so update specs.md in the same commit.
-3. **[PLAN.md](PLAN.md)** — the gap register (G1–G50) and the phased plan.
+3. **[PLAN.md](PLAN.md)** — the gap register (G1–G51) and the phased plan.
    This is the source of truth for what is done and what is next.
 
 ## Keeping the docs current
@@ -128,6 +128,10 @@ before it ends.** Specifically:
   `auth.client_ip()`, which prefers `CF-Connecting-IP` then `X-Real-IP`. The
   auth rate limiter keyed on the socket at first, which gave the whole household
   one bucket.
+* **Today is grouped by urgency, not by category** (G51). The bucketing rules
+  live in `frontend/src/today.ts` as pure functions with their own tests, not as
+  computed properties in the view, so they can be checked without mounting
+  anything. A new bucket or status goes there first.
 * **A tracked routine has three states, not a boolean** (D11):
   `days_since < target` is **waiting**, `== target` is **due**, `> target` is
   **overdue**. The day the target is reached is the day to act. Collapsing due
