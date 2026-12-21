@@ -4,6 +4,9 @@ A self-hosted tracker for daily beauty and skincare routines — schedule your
 products by weekday and time of day, get a push notification when one is due,
 and check it off. Runs on your own NAS; your data never leaves it.
 
+There are two independent versions: the self-hosted web app described here, and a
+standalone native iPhone app in [`ios/`](ios/README.md) that needs no server.
+
 ## What it does
 
 * **Routines** — register products and schedule each to any set of weekdays, in
@@ -38,6 +41,7 @@ frontend/          Vue PWA
   src/stores/      Pinia state
   public/push-sw.js  service-worker push handlers
   nginx.conf       serves the build, proxies /api
+ios/               standalone SwiftUI app (own data, no server)
 scripts/backup.sh  nightly mysqldump with a documented restore
 ```
 
@@ -88,7 +92,7 @@ cd frontend && npm test && npm run typecheck
 
 ## Documentation
 
-* [specs.md](specs.md) — the locked specification: scope, decisions D1–D10, data
+* [specs.md](specs.md) — the locked specification: scope, decisions D1a–D16, data
   model, API contract.
 * [PLAN.md](PLAN.md) — gap register and phase status, including what is still open.
 * [CLAUDE.md](CLAUDE.md) — working conventions and the session log.

@@ -3,7 +3,7 @@
 Living document. Update the status column as work lands; the gap IDs are stable
 and referenced from commit messages and [CLAUDE.md](CLAUDE.md).
 
-**Last updated:** 2026-09-24
+**Last updated:** 2026-12-21
 
 ## Status at a glance
 
@@ -19,6 +19,7 @@ and referenced from commit messages and [CLAUDE.md](CLAUDE.md).
 | 7 | Tests and CI | G22 | ✅ Done |
 | 8 | Multi-product routines and tracked services | G28, G30–G39 | ✅ Done§ |
 | 9 | Household accounts | G40–G45 | ✅ Done¶ |
+| 10 | Standalone native iOS app | G52 | 🚧 In progress |
 
 † Resolved on 2026-09-21: the stack was built and run on the user's machine.
 Both images build, the MySQL healthcheck and `service_healthy` gating work, all
@@ -39,7 +40,7 @@ has not been driven on a real phone.
 ¶ Verified against live MySQL: two accounts registered through the API, each
 invisible to the other across every endpoint, sign-out revoking server-side.
 
-**Open gaps: G29, G46, G47.** Everything else is closed or obsolete.
+**Open gaps: G29, G46, G47 (web), G53, G54 (iOS).** Everything else is closed or obsolete.
 
 ## Gap register
 
@@ -135,6 +136,14 @@ some gaps by deletion and made one obsolete.
 | **G51** | **Today gave every routine the same weight.** It grouped by category — Morning, Night, Tracking — so a haircut twenty days off and a routine due right now rendered as identical cards. Category is not the question at 7am; urgency is. Reported from real use, where both routines were tracked and the screen could not tell them apart. | ✅ Fixed — grouped by urgency: due and overdue at the top, the day's slots below, finished work folded into one line, and what is not due yet as a quiet strip at the bottom |
 | **G46** | **`user_id` is nullable**, so a row with no owner is representable. It is invisible and unreachable, because every query filters on the column, but the database does not forbid it. A NOT NULL migration was written and then removed: the container runs `alembic upgrade head` on boot, so it refused to start on a database with pre-Phase-9 rows, and the API could not come up until somebody registered, which they could not do while it was down. | ⬜ **Open** — tighten to NOT NULL in a later revision, once deployments have run `create_user.py --adopt-to` |
 | **G47** | **An account cannot be deleted.** `users → products` cascades, but `routine_products.product_id` is `ON DELETE RESTRICT` (D8a, so a product in use cannot be hard-deleted), and the two rules collide: MySQL refuses the delete. Found while removing test accounts from the live database. There is no delete-account endpoint yet, so nothing is broken today, but the topology is wrong and will bite the first time somebody leaves the household. | ⬜ **Open** — delete a user's routines before their products, in an ordered application-level operation |
+
+### Phase 10 — standalone iOS app (2026-12-21)
+
+| ID | Gap | Status |
+|---|---|---|
+| **G52** | No native app: the client needed the NAS, a tunnel and Web Push. | 🚧 Built in `ios/`; simulator CI run pending, not yet run on a real iPhone |
+| **G53** | **Existing web data does not carry over** to the iOS app. There is no export from the API or import in the app. | ⬜ **Open** |
+| **G54** | **No sync or export on iOS.** The data lives on one phone and is protected only by the device backup. The SwiftData models already meet CloudKit's constraints, so enabling iCloud sync needs a capability, not a migration. | ⬜ **Open** |
 
 ## Phases
 
@@ -251,8 +260,16 @@ standards-based path with a cloud dependency, in an app whose point is running
 on the household's own hardware. The change here was only to make delivery
 per-user.
 
+### Phase 10 — Standalone iOS app 🚧 *(G52)*
+
+Locked as **D15** and **D16** in [specs.md](specs.md). The rules live in the
+`BeautyAlarmCore` Swift package with the backend's streak and tracker tests
+ported to it; the app adds SwiftData, notifications and SwiftUI screens. The web
+app is unchanged and still works.
+
 ## Next
 
+0. **G52** — run the iOS app on a real iPhone and confirm a reminder arrives.
 1. **G46** — tighten `user_id` to NOT NULL once deployments have adopted.
 2. **G47** — make account deletion possible; the FK topology currently forbids it.
 3. **G29** — cache the checklist response and queue writes while offline.

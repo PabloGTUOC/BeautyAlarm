@@ -8,7 +8,14 @@ A self-hosted beauty/skincare routine tracker: FastAPI + MySQL on a home NAS,
 an installable Vue PWA on the phone, Cloudflare Tunnel between them. See
 [README.md](README.md) for the product summary.
 
-## Current state (2026-09-24)
+## Two apps, one repository
+
+`ios/` is a **standalone** SwiftUI app (D15): on-device SwiftData, local
+notifications, no accounts, no API. Everything else here is the self-hosted web
+app. They share rules, not code or data, so **a change to D2, D6, D7, D8a, D11 or
+D12 has to be made in both** `backend/app/services.py` and `ios/BeautyAlarmCore`.
+
+## Current state of the web app (2026-09-24)
 
 Phases 0–9 are complete. Phase 8 (multi-product routines, tracked services) and
 Phase 9 (household accounts) are on `phase8-multi-product-tracked` and
@@ -56,10 +63,10 @@ particularly before exposing the tunnel.
    anything about compose, the images or the cookie settings.
 1. **[PRODUCT.md](PRODUCT.md)** — who this is for and the design principles any
    UI work answers to, including the 44px target floor and the anti-references.
-2. **[specs.md](specs.md)** — the locked v1 specification. Decisions D1a–D14 in
+2. **[specs.md](specs.md)** — the locked v1 specification. Decisions D1a–D16 in
    §3 resolve the ambiguities in the original brief. Treat them as settled;
    changing one is a spec change, so update specs.md in the same commit.
-3. **[PLAN.md](PLAN.md)** — the gap register (G1–G51) and the phased plan.
+3. **[PLAN.md](PLAN.md)** — the gap register (G1–G54) and the phased plan.
    This is the source of truth for what is done and what is next.
 
 ## Keeping the docs current
@@ -153,6 +160,20 @@ before it ends.** Specifically:
   insert first, and a reorder re-inserts product ids that are still there,
   tripping `uq_routine_products_routine_product`.
 
+## iOS conventions
+
+* **Rules go in `BeautyAlarmCore`**, which imports only Foundation. Views and
+  storage stay in `ios/BeautyAlarm`.
+* **Dates are `LocalDay`**, never `Date`. Use `isoWeekday`, not
+  `Calendar.weekday` (1 = Sunday).
+* **Every write goes through `AppModel.perform`** and `RoutineStore`. It replans
+  reminders (D16); writing to the context directly leaves stale ones pending.
+* **SwiftData models stay CloudKit-ready**: defaults on every property, optional
+  relationships, no `@Attribute(.unique)`. `RoutineStore` enforces uniqueness.
+* **New files need no project edit**: the Xcode folders are synchronized.
+* A cloud session has no Xcode. The `iOS` CI job on a macOS runner is the
+  compiler; its errors are surfaced as check-run annotations.
+
 ## Commands
 
 ```bash
@@ -166,6 +187,8 @@ curl localhost:8000/healthz
 
 cd backend  && pytest
 cd frontend && npm test && npm run typecheck && npm run build
+
+swift test --package-path ios/BeautyAlarmCore      # needs a Mac, as does Xcode
 ```
 
 ## Git
