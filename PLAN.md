@@ -141,7 +141,7 @@ some gaps by deletion and made one obsolete.
 
 | ID | Gap | Status |
 |---|---|---|
-| **G52** | No native app: the client needed the NAS, a tunnel and Web Push. | 🚧 Built in `ios/`; simulator CI run pending, not yet run on a real iPhone |
+| **G52** | No native app: the client needed the NAS, a tunnel and Web Push. | 🚧 Built in `ios/`; builds and passes its tests in a simulator in CI, not yet run on a real iPhone |
 | **G55** | No way to tick a routine off from the wrist. | 🚧 Built in `ios/BeautyAlarmWatch` (D17). The sync rules are tested; the link between a real phone and watch is not |
 | **G53** | **Existing web data does not carry over** to the iOS app. There is no export from the API or import in the app. | ⬜ **Open** |
 | **G54** | **No sync or export on iOS.** The data lives on one phone and is protected only by the device backup. The SwiftData models already meet CloudKit's constraints, so enabling iCloud sync needs a capability, not a migration. | ⬜ **Open** |

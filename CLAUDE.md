@@ -207,6 +207,26 @@ traceable.
 Newest entries at the top. Each entry records where the session ended so the
 next one can pick up without re-deriving context.
 
+### 2026-12-21 — Standalone iPhone app and Apple Watch companion (Phase 10)
+
+The user now has an Apple Developer account and asked for a complete standalone
+Swift app, then for a linked watch app. Both are in `ios/`; the web app is
+unchanged. **D15**, **D16** and **D17** are new.
+
+**Verified in CI on a macOS runner (Xcode 26.6):** the rules package, including
+the ported streak and tracker tests; storage tests; a UI test that creates,
+completes and undoes a routine in a simulator; and the watch app launching and
+staying up with sample data.
+
+**Not verified:** anything on real hardware. No reminder has been delivered, and
+no real phone and watch have exchanged data. Nobody has looked at the screens:
+CI uploads screenshots as the `ios-screenshots` artifact, but artifact storage is
+blocked from the cloud session.
+
+**Ended at:** branch `claude/beautiful-ride-4h17n0`, pushed, no pull request.
+
+**Next:** run both apps on real devices (G52, G55), then G53 and G54.
+
 ### 2026-09-25 — Household accounts (Phase 9)
 
 The app was single-user with one shared `API_TOKEN`. It now has real accounts,
