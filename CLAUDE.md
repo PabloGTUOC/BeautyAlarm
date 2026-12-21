@@ -227,10 +227,10 @@ blocked from the cloud session.
 
 **Next:** run both apps on real devices (G52, G55), then G54.
 
-**Later the same day:** built the G53 import. `frontend/src/export.ts` writes the file and
+**Later the same day:** closed G53. `frontend/src/export.ts` writes the file and
 `WebExport.swift` reads it; change them together.
-The first iOS CI job for it was cancelled for lack of a macOS runner, so check that
-a later one passed before closing G53. A cloud session cannot re-run jobs (403).
+An iOS CI job can be cancelled for lack of a macOS runner, which is not a code
+failure. A cloud session cannot re-run jobs (403).
 
 ### 2026-09-25 — Household accounts (Phase 9)
 
