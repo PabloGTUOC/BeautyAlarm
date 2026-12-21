@@ -61,7 +61,9 @@ jobs:
 
   ios:
     name: iOS
-    runs-on: macos-latest
+    # Not macos-latest: its pool kept running out and cancelling the job. This one
+    # also defaults to Xcode 16, the oldest version ios/README.md promises.
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
