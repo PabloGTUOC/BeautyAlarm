@@ -30,3 +30,9 @@ scripts/nas.env
 # Frontend
 node_modules/
 dist/
+
+# Xcode and Swift
+xcuserdata/
+.build/
+DerivedData/
+*.xcresult

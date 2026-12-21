@@ -58,3 +58,45 @@ jobs:
       - name: Build
         working-directory: frontend
         run: npx vite build
+
+  ios:
+    name: iOS
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test the rules
+        run: |
+          swift test --package-path ios/BeautyAlarmCore 2>&1 | tee core.log
+          exit "${PIPESTATUS[0]}"
+
+      - name: Build and test the app in a simulator
+        run: |
+          xcodebuild -version
+          device=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          runtimes = json.load(sys.stdin)["devices"]
+          print([d["udid"] for r in sorted(runtimes) if "iOS" in r
+                 for d in runtimes[r] if d["name"].startswith("iPhone")][-1])')
+          xcodebuild test -project ios/BeautyAlarm.xcodeproj -scheme BeautyAlarm \
+            -destination "id=$device" -resultBundlePath BeautyAlarm.xcresult \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee app.log
+          exit "${PIPESTATUS[0]}"
+
+      - name: Surface failures as annotations
+        if: failure()
+        run: |
+          cat core.log app.log 2>/dev/null | grep -E "error:|: Fatal|Testing failed" \
+            | sort -u | head -10 | sed 's/^/::error::/'
+
+      - name: Extract screenshots
+        if: always()
+        run: xcrun xcresulttool export attachments --path BeautyAlarm.xcresult --output-path screenshots || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-screenshots
+          path: screenshots
+          if-no-files-found: ignore
