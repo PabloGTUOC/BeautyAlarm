@@ -144,4 +144,58 @@ final class RoutineStoreTests: XCTestCase {
         XCTAssertThrowsError(try WebExport(json: Data("{}".utf8)))
         XCTAssertThrowsError(try WebExport(json: Data("not json".utf8)))
     }
+
+    func testDuplicatesFromSyncAreMergedWithoutLosingHistory() throws {
+        _ = try store.importWeb(export())
+        let context = container.mainContext
+        let original = try XCTUnwrap(store.routine(store.history().routines[0].id))
+
+        // The same routine arriving from another device, with its own copy of a
+        // product, one new day and one day that both devices logged.
+        let copy = Routine()
+        context.insert(copy)
+        copy.id = original.id
+        copy.name = "Night"
+        copy.createdAt = original.createdAt.addingTimeInterval(60)
+        copy.daysOfWeek = Array(1...7)
+        let serum = Product(name: "serum", brand: "acme")
+        context.insert(serum)
+        copy.steps = [RoutineStep(position: 0, product: serum)]
+        for (day, status) in [(today, LogStatus.completed), (today - 1, .skipped)] {
+            let entry = LogEntry(day: day, status: status)
+            context.insert(entry)
+            entry.routine = copy
+        }
+        try context.save()
+
+        try store.mergeDuplicates()
+        let history = try store.history()
+        XCTAssertEqual(history.routines.map(\.name), ["Night", "Haircut"])
+        XCTAssertEqual(original.products.map(\.name.localizedLowercase), ["cream", "serum"])
+        XCTAssertEqual(try count(Product.self), 2)
+        XCTAssertEqual(try count(LogEntry.self), 4)
+        XCTAssertEqual(history.status(of: original.id, on: today), .completed)
+        XCTAssertEqual(history.status(of: original.id, on: today - 1), .skipped)  // the later action
+        XCTAssertEqual(history.status(of: original.id, on: today - 2), .completed)
+
+        try store.mergeDuplicates()
+        XCTAssertEqual(try count(LogEntry.self), 4)
+    }
+
+    /// CloudKit refuses to open a store that breaks these, which would be a crash
+    /// at launch that only a signed build shows.
+    func testTheSchemaMeetsCloudKitsRules() {
+        let schema = Schema([Routine.self, Product.self, RoutineStep.self, LogEntry.self])
+        XCTAssertEqual(schema.entities.count, 4)
+        for entity in schema.entities {
+            XCTAssertTrue(entity.uniquenessConstraints.isEmpty, entity.name)
+            for attribute in entity.attributes {
+                XCTAssertTrue(
+                    attribute.isOptional || attribute.defaultValue != nil, "\(entity.name).\(attribute.name)")
+            }
+            for relationship in entity.relationships {
+                XCTAssertTrue(relationship.isOptional, "\(entity.name).\(relationship.name)")
+            }
+        }
+    }
 }

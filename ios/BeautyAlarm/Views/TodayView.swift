@@ -13,7 +13,8 @@ struct TodayView: View {
     var body: some View {
         let history = History(routines, logs)
         let today = Today(history, day: model.today)
-        let lines = Dictionary(uniqueKeysWithValues: routines.map { ($0.id, $0.productLine) })
+        let lines = Dictionary(
+            routines.map { ($0.id, $0.productLine) }, uniquingKeysWith: { first, _ in first })
 
         NavigationStack {
             ScrollView {

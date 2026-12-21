@@ -67,7 +67,8 @@ struct RoutineStore {
             FetchDescriptor<Routine>(sortBy: [SortDescriptor(\.createdAt)]))
         return WatchSnapshot(
             routines: routines.map(\.info),
-            products: Dictionary(uniqueKeysWithValues: routines.map { ($0.id, $0.productLine) }),
+            products: Dictionary(
+                routines.map { ($0.id, $0.productLine) }, uniquingKeysWith: { first, _ in first }),
             logs: try context.fetch(FetchDescriptor<LogEntry>()).compactMap(\.info),
             applied: applied, today: today)
     }
@@ -180,7 +181,8 @@ struct RoutineStore {
         for source in export.products { _ = product(source) }
 
         var routines = Dictionary(
-            uniqueKeysWithValues: try context.fetch(FetchDescriptor<Routine>()).map { ($0.id, $0) })
+            try context.fetch(FetchDescriptor<Routine>()).map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first })
         let now = Date()
         for (index, source) in export.routines.enumerated() where routines[source.info.id] == nil {
             let info = source.info
@@ -229,6 +231,51 @@ struct RoutineStore {
         }
         context.delete(product)
         try commit()
+    }
+
+    /// CloudKit cannot enforce uniqueness, so two devices, or an import made before
+    /// the first sync finished, can each add the same thing (D18). Every device has
+    /// to pick the same survivor, or they would delete each other's.
+    func mergeDuplicates() throws {
+        // Relationships move and are saved first: deleting cascades to whatever
+        // the database still thinks belongs to the duplicate.
+        var surplus: [any PersistentModel] = []
+
+        let routines = try context.fetch(FetchDescriptor<Routine>())
+        for same in Dictionary(grouping: routines, by: \.id).values where same.count > 1 {
+            // The oldest: a fresh import gives way to what was already in iCloud.
+            let sorted = same.sorted { $0.createdAt < $1.createdAt }
+            for other in sorted.dropFirst() {
+                for entry in other.logs ?? [] { entry.routine = sorted[0] }
+                surplus.append(other)
+            }
+        }
+
+        let products = try context.fetch(FetchDescriptor<Product>())
+        let byLabel = Dictionary(grouping: products) { [$0.name.lowercased(), $0.brand.lowercased()] }
+        for same in byLabel.values where same.count > 1 {
+            let sorted = same.sorted { $0.id.uuidString < $1.id.uuidString }
+            for other in sorted.dropFirst() {
+                for step in other.steps ?? [] { step.product = sorted[0] }
+                surplus.append(other)
+            }
+        }
+        if !surplus.isEmpty {
+            try commit()
+            surplus.forEach { context.delete($0) }
+            try commit()
+        }
+
+        // One log per routine and day (D6): the latest action wins.
+        let logs = try context.fetch(FetchDescriptor<LogEntry>()).filter { $0.routine != nil }
+        let byDay = Dictionary(grouping: logs) {
+            RoutineDay(routine: $0.routine!.id, day: LocalDay(number: $0.dayNumber))
+        }
+        for same in byDay.values where same.count > 1 {
+            let sorted = same.sorted { ($0.timestamp, $0.statusRaw) > ($1.timestamp, $1.statusRaw) }
+            sorted.dropFirst().forEach { context.delete($0) }
+        }
+        if context.hasChanges { try commit() }
     }
 
     private func commit() throws {

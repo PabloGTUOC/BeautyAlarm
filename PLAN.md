@@ -19,7 +19,7 @@ and referenced from commit messages and [CLAUDE.md](CLAUDE.md).
 | 7 | Tests and CI | G22 | ✅ Done |
 | 8 | Multi-product routines and tracked services | G28, G30–G39 | ✅ Done§ |
 | 9 | Household accounts | G40–G45 | ✅ Done¶ |
-| 10 | Standalone native iOS app and Apple Watch companion | G52, G55 | 🚧 In progress |
+| 10 | Standalone native iOS app and Apple Watch companion | G52–G55 | 🚧 In progress |
 
 † Resolved on 2026-09-21: the stack was built and run on the user's machine.
 Both images build, the MySQL healthcheck and `service_healthy` gating work, all
@@ -144,7 +144,7 @@ some gaps by deletion and made one obsolete.
 | **G52** | No native app: the client needed the NAS, a tunnel and Web Push. | 🚧 Built in `ios/`; builds and passes its tests in a simulator in CI, not yet run on a real iPhone |
 | **G55** | No way to tick a routine off from the wrist. | 🚧 Built in `ios/BeautyAlarmWatch` (D17). The sync rules are tested; the link between a real phone and watch is not |
 | **G53** | **Existing web data does not carry over** to the iOS app. | ✅ Fixed, tested on both sides with a sample file, not yet with a real export — Export my data in the web app's Settings, Import from the web app in the iPhone app's. Repeating it adds only what is new |
-| **G54** | **No sync or export on iOS.** The data lives on one phone and is protected only by the device backup. The SwiftData models already meet CloudKit's constraints, so enabling iCloud sync needs a capability, not a migration. | ⬜ **Open** |
+| **G54** | **No sync on iOS.** The data lived on one phone, protected only by the device backup. | 🚧 iCloud sync built (D18). The merge rules are tested; actual syncing needs a signed build on a real device |
 
 ## Phases
 

@@ -92,7 +92,7 @@ cd frontend && npm test && npm run typecheck
 
 ## Documentation
 
-* [specs.md](specs.md) — the locked specification: scope, decisions D1a–D17, data
+* [specs.md](specs.md) — the locked specification: scope, decisions D1a–D18, data
   model, API contract.
 * [PLAN.md](PLAN.md) — gap register and phase status, including what is still open.
 * [CLAUDE.md](CLAUDE.md) — working conventions and the session log.

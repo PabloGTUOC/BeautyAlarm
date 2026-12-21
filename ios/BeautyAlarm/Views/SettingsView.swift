@@ -48,7 +48,17 @@ struct SettingsView: View {
                 .listRowBackground(Color.surface)
 
                 Section("Your data") {
-                    Text("Everything stays on this iPhone and your Apple Watch. It is part of your device backup, and deleting the app deletes it.")
+                    Text("Saved on this iPhone and synced to your private iCloud.")
+                    switch model.cloud.status {
+                    case .unknown:
+                        Text("Waiting for iCloud.").foregroundStyle(Color.inkMuted)
+                    case .synced(let date):
+                        Text("Last synced \(date.formatted(date: .abbreviated, time: .shortened)).")
+                            .foregroundStyle(Color.inkMuted)
+                    case .failing:
+                        Text("iCloud is not syncing. Check your connection, and that you are signed in to iCloud with iCloud Drive on. Your data is still saved here.")
+                            .foregroundStyle(Color.danger)
+                    }
                     Button("Import from the web app") { picksFile = true }
                 }
                 .listRowBackground(Color.surface)

@@ -9,10 +9,18 @@ struct BeautyAlarmApp: App {
     init() {
         // UI tests start from an empty store that vanishes with the process.
         let inMemory = ProcessInfo.processInfo.arguments.contains("-inMemoryStore")
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-initCloudSchema") {
+            do { try CloudSync.initializeSchema() } catch { print("CloudKit schema failed: \(error)") }
+        }
+        #endif
         do {
+            // Automatic: syncs when the app is signed with an iCloud container and
+            // stays local when it is not, as in CI (D18).
             container = try ModelContainer(
                 for: Routine.self, Product.self, RoutineStep.self, LogEntry.self,
-                configurations: ModelConfiguration(isStoredInMemoryOnly: inMemory))
+                configurations: ModelConfiguration(
+                    isStoredInMemoryOnly: inMemory, cloudKitDatabase: inMemory ? .none : .automatic))
         } catch {
             // Never delete and recreate here: that would erase the user's history.
             fatalError("Could not open the database: \(error)")

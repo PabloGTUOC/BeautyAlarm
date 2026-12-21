@@ -63,7 +63,7 @@ particularly before exposing the tunnel.
    anything about compose, the images or the cookie settings.
 1. **[PRODUCT.md](PRODUCT.md)** — who this is for and the design principles any
    UI work answers to, including the 44px target floor and the anti-references.
-2. **[specs.md](specs.md)** — the locked v1 specification. Decisions D1a–D17 in
+2. **[specs.md](specs.md)** — the locked v1 specification. Decisions D1a–D18 in
    §3 resolve the ambiguities in the original brief. Treat them as settled;
    changing one is a spec change, so update specs.md in the same commit.
 3. **[PLAN.md](PLAN.md)** — the gap register (G1–G55) and the phased plan.
@@ -172,7 +172,11 @@ before it ends.** Specifically:
   until a snapshot lists its id as applied. The merge rules are in
   `WatchSync.swift`, with tests.
 * **SwiftData models stay CloudKit-ready**: defaults on every property, optional
-  relationships, no `@Attribute(.unique)`. `RoutineStore` enforces uniqueness.
+  relationships, no `@Attribute(.unique)`. Breaking this crashes signed builds at
+  launch, and CI is unsigned, so a test checks it instead.
+* **Duplicate ids can exist** until `mergeDuplicates` runs after a sync (D18).
+  Never use `Dictionary(uniqueKeysWithValues:)` on fetched rows.
+* **A new model field needs the CloudKit schema redeployed** (ios/README.md).
 * **New files need no project edit**: the Xcode folders are synchronized.
 * A cloud session has no Xcode. The `iOS` CI job on a macOS runner is the
   compiler; its errors are surfaced as check-run annotations.
@@ -231,6 +235,9 @@ blocked from the cloud session.
 `WebExport.swift` reads it; change them together.
 An iOS CI job can be cancelled for lack of a macOS runner, which is not a code
 failure. A cloud session cannot re-run jobs (403).
+
+**Then iCloud sync (G54, D18),** chosen over syncing with the web server. Syncing
+itself is unverified: CI builds are unsigned, so there CloudKit is off.
 
 ### 2026-09-25 — Household accounts (Phase 9)
 

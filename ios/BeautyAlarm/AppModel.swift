@@ -14,6 +14,7 @@ final class AppModel {
     var permission = UNAuthorizationStatus.notDetermined
 
     @ObservationIgnored let store: RoutineStore
+    let cloud = CloudSync()
     @ObservationIgnored private let reminders = Reminders()
     @ObservationIgnored private let watch = WatchLink()
 
@@ -29,12 +30,14 @@ final class AppModel {
         }
         watch.onReady = { [weak self] in self?.publish() }
         watch.activate()
+        cloud.onImport = { [weak self] in Task { await self?.refresh() } }
     }
 
-    /// On becoming active and at midnight: the day may have changed, and the
+    /// On becoming active, at midnight and after a sync: the day may have changed, and the
     /// window of planned reminders moves forward with it.
     func refresh() async {
         today = .today()
+        try? store.mergeDuplicates()
         permission = await reminders.permission()
         publish()
     }
