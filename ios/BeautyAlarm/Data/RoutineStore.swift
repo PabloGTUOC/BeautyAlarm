@@ -32,6 +32,23 @@ struct RoutineDraft {
     }
 }
 
+struct ImportResult: Equatable {
+    var products = 0
+    var routines = 0
+    var logs = 0
+
+    var summary: String {
+        if self == ImportResult() { return "Everything in that file was already here." }
+        return "Added \(Describe.count(routines, "routine")), \(Describe.count(products, "product")) "
+            + "and \(Describe.count(logs, "check-off"))."
+    }
+}
+
+private struct RoutineDay: Hashable {
+    var routine: UUID
+    var day: LocalDay
+}
+
 /// Every write goes through here, so the rules the database does not enforce are
 /// enforced in one place.
 @MainActor
@@ -64,6 +81,7 @@ struct RoutineStore {
         try draft.validate(today: today)
         let info = draft.info
         let routine = existing ?? Routine()
+        let isNewOfItsKind = existing == nil || routine.kindRaw != info.kind.rawValue
         if existing == nil { context.insert(routine) }
 
         routine.name = info.name.trimmed
@@ -75,14 +93,16 @@ struct RoutineStore {
             routine.daysOfWeek = info.daysOfWeek.sorted()
             routine.periodRaw = info.period.rawValue
             routine.endDayNumber = info.endDay?.number
-            // Before it existed, it could not have been missed (G28).
-            routine.startDayNumber = routine.startDayNumber ?? today.number
+            // Before it existed, it could not have been missed (G28). Only set when
+            // it starts: an imported routine may have no start day, and giving it
+            // today's would wipe its history from the streak.
+            if isNewOfItsKind { routine.startDayNumber = today.number }
         case .tracked:
             routine.targetInterval = info.targetInterval
             routine.endDayNumber = nil
             // No baseline until it has been done once: "not recorded yet" is
             // honest, counting from the day it was typed in is not.
-            routine.startDayNumber = nil
+            if isNewOfItsKind { routine.startDayNumber = nil }
         }
 
         for step in routine.steps ?? [] { context.delete(step) }
@@ -127,14 +147,79 @@ struct RoutineStore {
     func findOrCreateProduct(name: String, brand: String) throws -> Product {
         let name = name.trimmed, brand = brand.trimmed
         if name.isEmpty { throw ValidationError(message: "Give the product a name.") }
-        let match = try context.fetch(FetchDescriptor<Product>()).first {
-            $0.name.lowercased() == name.lowercased() && $0.brand.lowercased() == brand.lowercased()
+        let product = Self.product(
+            name, brand, in: try context.fetch(FetchDescriptor<Product>()))
+        if product.modelContext == nil {
+            context.insert(product)
+            try commit()
         }
-        if let match { return match }
-        let product = Product(name: name, brand: brand)
-        context.insert(product)
-        try commit()
         return product
+    }
+
+    /// The matching product, or a new one that has not been inserted yet.
+    private static func product(_ name: String, _ brand: String, in known: [Product]) -> Product {
+        known.first {
+            $0.name.lowercased() == name.lowercased() && $0.brand.lowercased() == brand.lowercased()
+        } ?? Product(name: name, brand: brand)
+    }
+
+    /// Adds what a web export holds and this phone does not (G53). Anything already
+    /// here is left as it is, so importing twice is safe. All of it or none of it.
+    func importWeb(_ export: WebExport) throws -> ImportResult {
+        var result = ImportResult()
+        var products = try context.fetch(FetchDescriptor<Product>())
+        func product(_ source: WebExport.Product) -> Product {
+            let product = Self.product(source.name.trimmed, (source.brand ?? "").trimmed, in: products)
+            if product.modelContext == nil {
+                context.insert(product)
+                products.append(product)
+                result.products += 1
+            }
+            return product
+        }
+        for source in export.products { _ = product(source) }
+
+        var routines = Dictionary(
+            uniqueKeysWithValues: try context.fetch(FetchDescriptor<Routine>()).map { ($0.id, $0) })
+        let now = Date()
+        for (index, source) in export.routines.enumerated() where routines[source.info.id] == nil {
+            let info = source.info
+            let routine = Routine()
+            context.insert(routine)
+            routine.id = info.id
+            // Lists sort by this, so keep the web app's order.
+            routine.createdAt = now.addingTimeInterval(Double(index) / 1000)
+            routine.name = info.name
+            routine.kindRaw = info.kind.rawValue
+            routine.daysOfWeek = info.daysOfWeek.sorted()
+            routine.periodRaw = info.period.rawValue
+            routine.targetInterval = info.targetInterval
+            routine.startDayNumber = info.startDay?.number
+            routine.endDayNumber = info.endDay?.number
+            routine.reminderMinute = info.reminderMinute
+            routine.isActive = info.isActive
+            routine.steps = source.products.enumerated().map {
+                RoutineStep(position: $0, product: product($1))
+            }
+            routines[info.id] = routine
+            result.routines += 1
+        }
+
+        var logged = Set(try context.fetch(FetchDescriptor<LogEntry>()).compactMap(\.info).map {
+            RoutineDay(routine: $0.routineID, day: $0.day)
+        })
+        for source in export.logs {
+            guard let info = source.info, let routine = routines[info.routineID],
+                logged.insert(RoutineDay(routine: info.routineID, day: info.day)).inserted
+            else { continue }
+            let entry = LogEntry(day: info.day, status: info.status)
+            entry.timestamp = source.date ?? now
+            context.insert(entry)
+            entry.routine = routine
+            result.logs += 1
+        }
+        try commit()
+        return result
     }
 
     /// A product in use stays: removing it would silently change a routine.

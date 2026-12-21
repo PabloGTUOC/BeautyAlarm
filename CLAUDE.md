@@ -225,7 +225,10 @@ blocked from the cloud session.
 
 **Ended at:** branch `claude/beautiful-ride-4h17n0`, pushed, no pull request.
 
-**Next:** run both apps on real devices (G52, G55), then G53 and G54.
+**Next:** run both apps on real devices (G52, G55), then G54.
+
+**Later the same day:** closed G53. `frontend/src/export.ts` writes the file and
+`WebExport.swift` reads it; change them together.
 
 ### 2026-09-25 — Household accounts (Phase 9)
 

@@ -31,5 +31,7 @@ BeautyAlarmUITests/  drives the app through the daily path
 * Reminders are planned ahead, up to the 64 iOS allows per app. Opening the app
   extends the window. If it runs out, the last reminder says so.
 * Reminders reach the watch by iOS forwarding them when the phone is locked.
-* It does not share data with the web app, and nothing is imported from it.
+* To bring your web data over: **Settings > Export my data** in the web app, get the
+  file onto the phone, then **Settings > Import from the web app** here. Importing
+  a newer export later adds only what is missing. There is no ongoing sync.
 * Deleting the app deletes its data. A device backup includes it.

@@ -1,3 +1,4 @@
+import BeautyAlarmCore
 import SwiftData
 import SwiftUI
 
@@ -5,6 +6,8 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     @Query(sort: \Product.name) private var products: [Product]
+    @State private var picksFile = false
+    @State private var imported: ImportResult?
 
     var body: some View {
         NavigationStack {
@@ -46,12 +49,35 @@ struct SettingsView: View {
 
                 Section("Your data") {
                     Text("Everything stays on this iPhone and your Apple Watch. It is part of your device backup, and deleting the app deletes it.")
+                    Button("Import from the web app") { picksFile = true }
                 }
                 .listRowBackground(Color.surface)
             }
             .scrollContentBackground(.hidden)
             .background(Color.page)
             .navigationTitle("Settings")
+        }
+        .fileImporter(isPresented: $picksFile, allowedContentTypes: [.json]) { result in
+            var added: ImportResult?
+            let worked = model.perform { store in
+                let url = try result.get()
+                let isScoped = url.startAccessingSecurityScopedResource()
+                defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
+                added = try store.importWeb(WebExport(json: Data(contentsOf: url)))
+            }
+            if worked { imported = added }
+        }
+        .alert(
+            "Import finished",
+            isPresented: Binding(get: { imported != nil }, set: { if !$0 { imported = nil } }),
+            presenting: imported
+        ) { _ in
+            // Imported routines may carry reminder times.
+            Button("OK") {
+                if model.permission == .notDetermined { Task { await model.requestPermission() } }
+            }
+        } message: {
+            Text($0.summary)
         }
     }
 }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { api } from '../api'
+import { collectExport, saveExport } from '../export'
 import { useRouter } from 'vue-router'
 import { currentSubscription, disablePush, enablePush, pushSupported } from '../push'
 import { useAuthStore } from '../stores/auth'
@@ -64,6 +65,19 @@ async function sendTest(): Promise<void> {
   }
 }
 
+async function exportData(): Promise<void> {
+  working.value = true
+  error.value = null
+  message.value = null
+  try {
+    await saveExport(await collectExport())
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    working.value = false
+  }
+}
+
 onMounted(async () => {
   supported.value = pushSupported()
   if (supported.value) await refreshSubscription()
@@ -109,6 +123,17 @@ onMounted(async () => {
         </button>
       </div>
     </template>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top: 0">Move to the iPhone app</h2>
+    <p class="muted">
+      Saves your products, routines and history to a file. In the iPhone app, open
+      Settings and choose Import from the web app.
+    </p>
+    <div class="actions">
+      <button class="btn" :disabled="working" @click="exportData">Export my data</button>
+    </div>
   </div>
 </template>
 

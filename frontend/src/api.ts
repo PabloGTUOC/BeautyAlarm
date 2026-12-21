@@ -87,6 +87,14 @@ export const api = {
   streak: () => request<Streak>('/stats/streak'),
   adherence: (days = 30) => request<RoutineAdherence[]>(`/stats/adherence?days=${days}`),
 
+  // Export (G53)
+  productsPage: (skip: number, limit: number) =>
+    request<Product[]>(`/products/?skip=${skip}&limit=${limit}`),
+  routinesPage: (skip: number, limit: number) =>
+    request<Routine[]>(`/routines/?skip=${skip}&limit=${limit}`),
+  logsPage: (skip: number, limit: number) =>
+    request<DailyLog[]>(`/logs/?skip=${skip}&limit=${limit}`),
+
   // Push
   pushPublicKey: () => request<{ public_key: string }>('/push/public-key'),
   pushSubscribe: (subscription: PushSubscriptionJSON) =>

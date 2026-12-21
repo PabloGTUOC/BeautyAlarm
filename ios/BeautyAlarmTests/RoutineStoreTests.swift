@@ -90,4 +90,58 @@ final class RoutineStoreTests: XCTestCase {
         XCTAssertFalse(routine.info.isDue(on: today - 1))
         XCTAssertTrue(routine.info.isDue(on: today))
     }
+
+    private func export(extraLog: String = "") throws -> WebExport {
+        try WebExport(json: Data("""
+        {"format": "beautyalarm-web", "version": 1,
+         "products": [
+           {"id": 1, "name": "Serum", "brand": "Acme", "notes": null, "archived_at": null},
+           {"id": 2, "name": "Cream", "brand": null, "notes": null, "archived_at": null}],
+         "routines": [
+           {"id": 7, "name": "Night", "kind": "scheduled", "days_of_week": [1,2,3,4,5,6,7],
+            "time_period": "night", "target_interval_days": null, "start_date": null,
+            "notification_time": "22:30:00", "is_active": true, "end_date": null,
+            "products": [
+              {"id": 2, "name": "Cream", "brand": null, "notes": null, "archived_at": null},
+              {"id": 1, "name": "Serum", "brand": "Acme", "notes": null, "archived_at": null}]},
+           {"id": 9, "name": "Haircut", "kind": "tracked", "days_of_week": null,
+            "time_period": null, "target_interval_days": 35, "start_date": null,
+            "notification_time": null, "is_active": true, "end_date": null, "products": []}],
+         "logs": [
+           {"id": 1, "routine_id": 7, "log_date": "2026-09-19", "timestamp": "2026-09-19T20:31:00.123456", "status": "completed"},
+           {"id": 2, "routine_id": 7, "log_date": "2026-09-20", "timestamp": "2026-09-20T20:31:00", "status": "completed"},
+           {"id": 3, "routine_id": 9, "log_date": "2026-08-29", "timestamp": "2026-08-29T10:00:00", "status": "completed"}
+           \(extraLog)]}
+        """.utf8))
+    }
+
+    func testImportsAWebExportOnceEvenWhenRepeated() throws {
+        XCTAssertEqual(try store.importWeb(export()), ImportResult(products: 2, routines: 2, logs: 3))
+        let history = try store.history()
+        XCTAssertEqual(history.routines.map(\.name), ["Night", "Haircut"])
+        XCTAssertEqual(history.routines[0].reminderMinute, 22 * 60 + 30)
+        XCTAssertEqual(history.streak(today: today).current, 2)
+        XCTAssertEqual(history.tracker(history.routines[1], on: today).daysSince, 23)
+        XCTAssertEqual(try store.routine(history.routines[0].id)?.products.map(\.name), ["Cream", "Serum"])
+
+        XCTAssertEqual(try store.importWeb(export()), ImportResult())
+        let newer = """
+        , {"id": 4, "routine_id": 7, "log_date": "2026-09-21", "timestamp": "2026-09-21T20:00:00", "status": "completed"}
+        """
+        XCTAssertEqual(try store.importWeb(export(extraLog: newer)), ImportResult(logs: 1))
+        XCTAssertEqual(try store.history().streak(today: today).current, 3)
+    }
+
+    func testEditingAnImportedRoutineKeepsItsStreak() throws {
+        _ = try store.importWeb(export())
+        let info = try store.history().routines[0]
+        let routine = try XCTUnwrap(store.routine(info.id))
+        try store.save(RoutineDraft(info: info, products: routine.products), to: routine, today: today)
+        XCTAssertEqual(try store.history().streak(today: today).current, 2)
+    }
+
+    func testRejectsAnUnrelatedFile() {
+        XCTAssertThrowsError(try WebExport(json: Data("{}".utf8)))
+        XCTAssertThrowsError(try WebExport(json: Data("not json".utf8)))
+    }
 }
