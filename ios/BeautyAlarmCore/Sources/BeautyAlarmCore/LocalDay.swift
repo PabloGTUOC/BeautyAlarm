@@ -5,7 +5,7 @@ import Foundation
 /// Stored as a count of days since 1970-01-01, so arithmetic never crosses a
 /// daylight-saving boundary and a 00:30 check-off cannot land on the wrong day.
 /// `Date` is converted once, on the way in.
-public struct LocalDay: Hashable, Comparable, Sendable {
+public struct LocalDay: Hashable, Comparable, Codable, Sendable {
     public let number: Int
 
     public init(number: Int) {

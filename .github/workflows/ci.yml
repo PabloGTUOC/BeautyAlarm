@@ -84,15 +84,40 @@ jobs:
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee app.log
           exit "${PIPESTATUS[0]}"
 
+      # No paired phone here, so this proves the watch app builds, launches and
+      # stays up drawing sample data. It does not prove the link to the phone.
+      - name: Launch the watch app in a simulator
+        run: |
+          device=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          runtimes = json.load(sys.stdin)["devices"]
+          print([d["udid"] for r in sorted(runtimes) if "watchOS" in r
+                 for d in runtimes[r] if d["name"].startswith("Apple Watch")][-1])')
+          xcodebuild build -project ios/BeautyAlarm.xcodeproj -scheme BeautyAlarmWatch \
+            -destination "id=$device" -derivedDataPath watch-build \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee watch.log
+          test "${PIPESTATUS[0]}" -eq 0
+          xcrun simctl boot "$device" || true
+          xcrun simctl bootstatus "$device"
+          xcrun simctl install "$device" \
+            watch-build/Build/Products/Debug-watchsimulator/BeautyAlarmWatch.app
+          app=com.pablogtuoc.beautyalarm.watchkitapp
+          xcrun simctl launch "$device" "$app" -sampleData
+          sleep 20
+          xcrun simctl io "$device" screenshot watch.png
+          xcrun simctl spawn "$device" launchctl list | grep "$app"
+
       - name: Surface failures as annotations
         if: failure()
         run: |
-          cat core.log app.log 2>/dev/null | grep -E "error:|: Fatal|Testing failed" \
+          cat core.log app.log watch.log 2>/dev/null | grep -E "error:|: Fatal|Testing failed" \
             | sort -u | head -10 | sed 's/^/::error::/'
 
       - name: Extract screenshots
         if: always()
-        run: xcrun xcresulttool export attachments --path BeautyAlarm.xcresult --output-path screenshots || true
+        run: |
+          xcrun xcresulttool export attachments --path BeautyAlarm.xcresult --output-path screenshots || true
+          mkdir -p screenshots && cp watch.png screenshots/ || true
 
       - uses: actions/upload-artifact@v4
         if: always()

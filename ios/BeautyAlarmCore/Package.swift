@@ -5,7 +5,7 @@ import PackageDescription
 // Apple-only framework is imported here, so the rules are testable on their own.
 let package = Package(
     name: "BeautyAlarmCore",
-    platforms: [.iOS(.v17), .macOS(.v14)],
+    platforms: [.iOS(.v17), .watchOS(.v10), .macOS(.v14)],
     products: [.library(name: "BeautyAlarmCore", targets: ["BeautyAlarmCore"])],
     targets: [
         .target(name: "BeautyAlarmCore"),

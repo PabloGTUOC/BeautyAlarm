@@ -44,6 +44,17 @@ struct RoutineStore {
             try context.fetch(FetchDescriptor<LogEntry>()))
     }
 
+    /// What the watch needs to draw Today on its own.
+    func watchSnapshot(applied: [UUID], today: LocalDay) throws -> WatchSnapshot {
+        let routines = try context.fetch(
+            FetchDescriptor<Routine>(sortBy: [SortDescriptor(\.createdAt)]))
+        return WatchSnapshot(
+            routines: routines.map(\.info),
+            products: Dictionary(uniqueKeysWithValues: routines.map { ($0.id, $0.productLine) }),
+            logs: try context.fetch(FetchDescriptor<LogEntry>()).compactMap(\.info),
+            applied: applied, today: today)
+    }
+
     func routine(_ id: UUID) throws -> Routine? {
         try context.fetch(FetchDescriptor<Routine>(predicate: #Predicate { $0.id == id })).first
     }

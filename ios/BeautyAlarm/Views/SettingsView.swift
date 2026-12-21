@@ -45,7 +45,7 @@ struct SettingsView: View {
                 .listRowBackground(Color.surface)
 
                 Section("Your data") {
-                    Text("Everything stays on this iPhone. It is part of your device backup, and deleting the app deletes it.")
+                    Text("Everything stays on this iPhone and your Apple Watch. It is part of your device backup, and deleting the app deletes it.")
                 }
                 .listRowBackground(Color.surface)
             }

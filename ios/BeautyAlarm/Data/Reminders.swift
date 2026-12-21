@@ -1,4 +1,5 @@
 import BeautyAlarmCore
+import UIKit
 import UserNotifications
 
 /// Hands a finished plan to iOS. What to remind about is `ReminderPlanner`'s job.
@@ -25,12 +26,16 @@ final class Reminders: NSObject, UNUserNotificationCenterDelegate {
     /// can never finish last and bring back a reminder for something just done.
     func replace(with plan: [Reminder]) {
         let previous = running
+        // A tick from the watch wakes the app for only a moment. Being suspended
+        // halfway through would leave the rest of the reminders unscheduled.
+        let background = UIApplication.shared.beginBackgroundTask()
         running = Task { [center] in
             await previous?.value
             center.removeAllPendingNotificationRequests()
             for (index, reminder) in plan.enumerated() {
                 try? await center.add(Self.request(reminder, index: index))
             }
+            UIApplication.shared.endBackgroundTask(background)
         }
     }
 

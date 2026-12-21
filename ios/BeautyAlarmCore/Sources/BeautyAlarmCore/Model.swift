@@ -1,18 +1,18 @@
 import Foundation
 
 /// D11. `scheduled` recurs on weekdays; `tracked` is measured by days elapsed.
-public enum RoutineKind: String, Sendable, CaseIterable { case scheduled, tracked }
+public enum RoutineKind: String, Codable, Sendable, CaseIterable { case scheduled, tracked }
 
 /// A display bucket only. It never triggers a reminder; `reminderMinute` does.
-public enum TimePeriod: String, Sendable, CaseIterable { case morning, night }
+public enum TimePeriod: String, Codable, Sendable, CaseIterable { case morning, night }
 
 /// The absence of a log means pending (D6).
-public enum LogStatus: String, Sendable { case completed, skipped }
+public enum LogStatus: String, Codable, Sendable { case completed, skipped }
 
 public enum TrackerStatus: Sendable { case waiting, due, overdue }
 
 /// What the rules need to know about a routine, detached from how it is stored.
-public struct RoutineInfo: Identifiable, Hashable, Sendable {
+public struct RoutineInfo: Identifiable, Hashable, Codable, Sendable {
     public var id: UUID
     public var name: String
     public var kind: RoutineKind
@@ -55,7 +55,7 @@ public struct RoutineInfo: Identifiable, Hashable, Sendable {
     }
 }
 
-public struct LogInfo: Hashable, Sendable {
+public struct LogInfo: Hashable, Codable, Sendable {
     public var routineID: UUID
     public var day: LocalDay
     public var status: LogStatus

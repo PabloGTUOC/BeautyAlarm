@@ -63,10 +63,10 @@ particularly before exposing the tunnel.
    anything about compose, the images or the cookie settings.
 1. **[PRODUCT.md](PRODUCT.md)** — who this is for and the design principles any
    UI work answers to, including the 44px target floor and the anti-references.
-2. **[specs.md](specs.md)** — the locked v1 specification. Decisions D1a–D16 in
+2. **[specs.md](specs.md)** — the locked v1 specification. Decisions D1a–D17 in
    §3 resolve the ambiguities in the original brief. Treat them as settled;
    changing one is a spec change, so update specs.md in the same commit.
-3. **[PLAN.md](PLAN.md)** — the gap register (G1–G54) and the phased plan.
+3. **[PLAN.md](PLAN.md)** — the gap register (G1–G55) and the phased plan.
    This is the source of truth for what is done and what is next.
 
 ## Keeping the docs current
@@ -168,6 +168,9 @@ before it ends.** Specifically:
   `Calendar.weekday` (1 = Sunday).
 * **Every write goes through `AppModel.perform`** and `RoutineStore`. It replans
   reminders (D16); writing to the context directly leaves stale ones pending.
+* **The watch never writes data** (D17). It sends a `WatchAction` and overlays it
+  until a snapshot lists its id as applied. The merge rules are in
+  `WatchSync.swift`, with tests.
 * **SwiftData models stay CloudKit-ready**: defaults on every property, optional
   relationships, no `@Attribute(.unique)`. `RoutineStore` enforces uniqueness.
 * **New files need no project edit**: the Xcode folders are synchronized.
